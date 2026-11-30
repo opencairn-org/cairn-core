@@ -184,7 +184,7 @@ make migrate-up
 make run
 ```
 
-`make run -- config help` prints every `CAIRN_*` variable, its default, and
+`go run ./cmd/server config help` prints every `CAIRN_*` variable, its default, and
 whether it's required. NATS (`CAIRN_NATS_URL`) is optional — without it the
 server runs single-process and the async worker control-plane stays off. S3
 (`CAIRN_STORAGE_*`) is required by default: worker results are claim-checked
