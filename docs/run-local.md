@@ -43,15 +43,6 @@ It does not detect changes to protobuf definitions: run `make proto`
 manually after changing them.
 
 ```sh
-make proto-tools
-go_bin="$(go env GOBIN)"
-export PATH="${go_bin:-$(go env GOPATH)/bin}:$PATH"
-```
-
-Run the `go_bin` and `export PATH` lines in each shell that runs `make dev-web`,
-or add the equivalent directories to your shell configuration.
-
-```sh
 make dev-server    # shell 2: cmd/server   — rebuilds + restarts on save (air)
 make dev-web       # shell 3: web/ vite dev server (HMR)
 ```
