@@ -17,6 +17,7 @@ GO        ?= go
 GO_ROOT := $(shell $(GO) env GOROOT)
 GO_BIN    := $(or $(shell $(GO) env GOBIN),$(shell $(GO) env GOPATH)/bin)
 export PATH := $(GO_ROOT)/bin:$(GO_BIN):$(PATH)
+LOAD_DEV_ENV = set -a; if [ -f dev.env ]; then . ./dev.env; fi; set +a
 BUF       ?= buf
 BIN_DIR   := bin
 # web/node_modules can carry stray Go sources; keep them out of every Go gate.
@@ -259,9 +260,7 @@ migrate-redo:
 	$(GO) run ./cmd/server migrate redo
 
 run: ## run the server with dev.env if present
-	set -a
-	if [ -f dev.env ]; then . ./dev.env; fi
-	set +a
+	$(LOAD_DEV_ENV)
 	$(GO) run ./cmd/server serve
 
 # ----------------------------------------------------------------------------
@@ -290,7 +289,9 @@ dev-logs:
 	$(DEV_COMPOSE) logs -f
 
 dev-server:
-	set -a; [ -f dev.env ] && . ./dev.env; set +a; $(AIR) -c .air.server.toml
+	$(LOAD_DEV_ENV)
+	$(AIR) -c .air.server.toml
 
 dev-web: web-deps
-	set -a; [ -f dev.env ] && . ./dev.env; set +a; cd $(WEB) && npm run dev
+	$(LOAD_DEV_ENV)
+	cd $(WEB) && npm run dev
