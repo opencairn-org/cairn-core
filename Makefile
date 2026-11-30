@@ -1,7 +1,7 @@
 # Task-runner contract (https://fleetlint.org/baseline/#task-runner-contract). `make check` is the definition of green.
 #
 # Fresh checkout:
-#   make tools proto-tools   # pinned Go tools into $(go env GOPATH)/bin (protoc-gen-es: see docker/Dockerfile.build-base)
+#   make tools proto-tools   # pinned Go tools into $(go env GOPATH)/bin
 #   make proto               # Go + TS stubs (gen/proto is committed, web/src/lib/proto is not)
 #   make check               # lint, tests, coverage, audit, build, fleetlint
 #
@@ -183,8 +183,10 @@ test-db-down: ## stop the test database
 # ----------------------------------------------------------------------------
 
 # The TS proto stubs are not committed; generate them on first use. npm ci reruns when the lockfile changes.
-web-deps: $(WEB)/node_modules/.package-lock.json
+web-deps: web-install
 	test -d $(WEB)/src/lib/proto || $(MAKE) proto
+
+web-install: $(WEB)/node_modules/.package-lock.json
 
 $(WEB)/node_modules/.package-lock.json: $(WEB)/package-lock.json
 	cd $(WEB) && npm ci
@@ -204,6 +206,7 @@ web-audit: web-deps ## npm audit (high+), licenses, unused dependencies
 	cd $(WEB)
 	npm audit --audit-level=high
 	npm run licenses
+	npx svelte-kit sync
 	npm run unused
 
 web-build: web-deps ## vite build (node adapter) + static SPA build
@@ -219,8 +222,8 @@ web-build: web-deps ## vite build (node adapter) + static SPA build
 # ones, docker/Dockerfile.build-base carries all of them. Provider-worker stubs live in their own repos.
 # ----------------------------------------------------------------------------
 
-proto: ## generate proto stubs
-	cd api/proto && $(BUF) generate
+proto: web-install ## generate proto stubs
+	cd api/proto && PATH="$(abspath $(WEB)/node_modules/.bin):$$PATH" $(BUF) generate
 
 proto-lint: ## buf lint
 	cd api/proto && $(BUF) lint
