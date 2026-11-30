@@ -156,16 +156,33 @@ ports, and prod notes are in **[docs/run-local.md](docs/run-local.md)**.
 
 ### Running the server by hand
 
-For backend-only work, bring up the deps and run the binary directly:
+For backend-only work, start the supporting services with `make dev-up`,
+then choose how to configure the server.
+
+**Use `dev.env`** for the usual local setup. If you don't have a `dev.env`
+file yet, copy `dev.env.example` to `dev.env`. The example configures Silo and
+applies database migrations on startup. Then run:
 
 ```sh
-make dev-up
-[ -f dev.env ] || cp dev.env.example dev.env
 make run
 ```
 
-`make run` sources `dev.env` when present. The example env configures Silo and
-applies database migrations on startup.
+If `dev.env` exists, `make run` loads it and its values override matching variables exported in your shell.
+
+**Export variables in your shell** for a fresh local setup without a `dev.env`
+file. This example starts an API-only instance. If you reuse an existing
+database, keep its original master encryption key.
+
+```sh
+export CAIRN_DATABASE_URL="postgres://cairn:cairn@localhost:5432/cairn?sslmode=disable"
+export CAIRN_AUTH_SESSION_SECRET="$(openssl rand -base64 32)"
+export CAIRN_AUTH_MASTER_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+export CAIRN_INSTANCE_BOOTSTRAP_ADMIN_EMAIL="admin@cairn.local"
+export CAIRN_INSTANCE_BOOTSTRAP_ADMIN_PASSWORD="changeme"
+export CAIRN_STORAGE_DRIVER=none
+make migrate-up
+make run
+```
 
 `make run -- config help` prints every `CAIRN_*` variable, its default, and
 whether it's required. NATS (`CAIRN_NATS_URL`) is optional — without it the
