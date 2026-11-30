@@ -115,7 +115,7 @@ cover: web-cover ## coverage gates: Go total (gen/ excluded) >= COVER_MIN (with 
 
 # go-licenses spots stdlib packages by GOROOT; pass the active toolchain's, not the one it was built with
 audit: web-audit ## vulnerabilities, licenses, tidy module graph, secrets
-	govulncheck $(PKGS)
+	PATH="$$($(GO) env GOROOT)/bin:$$PATH" govulncheck $(PKGS)
 	GOROOT=$$($(GO) env GOROOT) go-licenses check $(PKGS) --ignore github.com/opencairn-org/cairn-core --allowed_licenses=$(LICENSES)
 	$(GO) mod tidy -diff
 	gitleaks git --no-banner --redact .
