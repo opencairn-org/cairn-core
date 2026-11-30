@@ -14,6 +14,9 @@ SHELL := bash
 MAIN_BRANCH ?= main
 
 GO        ?= go
+GO_ROOT := $(shell $(GO) env GOROOT)
+GO_BIN    := $(or $(shell $(GO) env GOBIN),$(shell $(GO) env GOPATH)/bin)
+export PATH := $(GO_ROOT)/bin:$(GO_BIN):$(PATH)
 BUF       ?= buf
 BIN_DIR   := bin
 # web/node_modules can carry stray Go sources; keep them out of every Go gate.
@@ -60,7 +63,7 @@ LDFLAGS := -X main.Version=$(shell git describe --tags --always --dirty 2>/dev/n
 .PHONY: help tools proto-tools fmt lint vet test cover audit build dist check-fast check release tidy clean \
 	install mutate test-race test-integration test-db-up test-db-down web-deps web-lint web-check web-test web-cover web-audit web-build \
 	proto proto-lint proto-format proto-check proto-breaking migrate-up migrate-status migrate-redo run \
-	dev-up dev-down dev-logs dev-server dev-web all
+	dev-up dev-down dev-logs dev-server dev-web all fleetlint-check
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -115,8 +118,8 @@ cover: web-cover ## coverage gates: Go total (gen/ excluded) >= COVER_MIN (with 
 
 # go-licenses spots stdlib packages by GOROOT; pass the active toolchain's, not the one it was built with
 audit: web-audit ## vulnerabilities, licenses, tidy module graph, secrets
-	PATH="$$($(GO) env GOROOT)/bin:$$PATH" govulncheck $(PKGS)
-	GOROOT=$$($(GO) env GOROOT) go-licenses check $(PKGS) --ignore github.com/opencairn-org/cairn-core --allowed_licenses=$(LICENSES)
+	govulncheck $(PKGS)
+	GOROOT="$(GO_ROOT)" go-licenses check $(PKGS) --ignore github.com/opencairn-org/cairn-core --allowed_licenses=$(LICENSES)
 	$(GO) mod tidy -diff
 	gitleaks git --no-banner --redact .
 
@@ -136,6 +139,9 @@ check-fast: ## before every commit (< 30 s)
 
 check: proto-check proto-breaking lint test cover audit build ## definition of green (< 10 min)
 	fleetlint check --fail-on error
+
+fleetlint-check:
+	fleetlint check --fail-on error --color=false
 
 release: ## refuse dirty/non-main -> check -> signed tag V (its CHANGELOG.md section must exist); pushing the tag publishes the image and the GitHub release
 	@test -n "$(V)" || { echo "usage: make release V=vX.Y.Z"; exit 1; }
