@@ -1,4 +1,5 @@
 {
 	"$schema": "https://unpkg.com/knip@6/schema.json",
-	"ignoreIssues": { "tsconfig.json": ["unlisted"] }
+	"ignoreIssues": { "tsconfig.json": ["unlisted"] },
+	"ignoreDependencies": ["@bufbuild/protoc-gen-es"]
 }

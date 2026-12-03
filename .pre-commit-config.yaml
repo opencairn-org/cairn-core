@@ -61,7 +61,7 @@ repos:
     hooks:
       - id: fleetlint
         name: fleetlint (repository setup)
-        entry: fleetlint check --fail-on error --color=false
+        entry: make fleetlint-check
         language: system
         pass_filenames: false
         always_run: true
