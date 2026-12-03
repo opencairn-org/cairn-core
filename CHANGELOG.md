@@ -6,6 +6,14 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.5] — 2026-12-03
+
+Drop-in for 0.7.4: no migration, no change to the configuration. The web app
+tells an unreachable server apart from an empty answer, and a fresh checkout
+runs with less setup. Thanks to @ccronemberger, who reported both (#241,
+#267) and contributed the setup work (#273), the first contribution to Cairn
+from outside the project. 🎉
+
 ### Fixed
 - The web app no longer mistakes an unreachable server for an answer (#267).
   With the API down, the app showed you as signed out, Login showed no sign-in
@@ -24,6 +32,31 @@ All notable changes to Cairn are documented here. The format follows
   Each now shows the server's error. Settings pages whose load failed showed
   defaults, and saving them would have overwritten the stored merge policy or
   quiet hours. They now show the error instead of the form.
+
+### Changed
+- First-run development setup (#241, #273, by @ccronemberger):
+  - `make run` reads `dev.env` when it exists, like `make dev-server` and
+    `make dev-web`; its values take precedence over variables exported in the
+    shell.
+  - `make dev-web` installs the web dependencies and generates the TypeScript
+    protobuf stubs when they are missing, so it works on a fresh checkout.
+  - `protoc-gen-es` is a pinned web devDependency and `make proto` finds it
+    and the Go plugins on its own; a global npm install and `PATH` changes are
+    no longer needed. `make` puts the active Go toolchain first on `PATH`, so
+    `govulncheck` no longer fails when another `go` binary comes first.
+  - README, `docs/run-local.md` and `CONTRIBUTING.md` no longer refer to the
+    Strava worker as part of this repository (it lives in
+    `cairn-provider-strava`), name the right bootstrap-admin variables
+    (`CAIRN_INSTANCE_BOOTSTRAP_ADMIN_*`) and list the Node.js prerequisite.
+- Go dependencies: `nats.go` 1.56.0, `goose` 3.30.2, AWS SDK (`s3` 1.117.0,
+  `smithy-go` 1.28.11), `golang-jwt` 5.4.0. `golang-jwt` is reached only
+  through `go-webauthn`; its stricter token parsing does not affect sign-in.
+- Build toolchain: Node.js 26.14.0.
+
+### Security
+- Cleared the high and critical `npm audit` findings in the web build tooling:
+  `cross-spawn` 7.1.2, and `tar` pinned to 8.1.0 with an npm override until
+  `pacote` and `node-gyp` accept `tar` 8. Neither package ships in the image.
 
 ## [0.7.4] — 2026-11-20
 
