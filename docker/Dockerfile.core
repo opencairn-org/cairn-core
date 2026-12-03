@@ -1,7 +1,7 @@
 # Cairn core image — ONE distroless binary that serves the API + the web UI.
 #
 # Build context is the repo root:
-#   docker build -f docker/Dockerfile.server -t cairn .
+#   docker build -f docker/Dockerfile.core -t cairn .
 #
 # Stages:
 #   1. proto — generate the proto code (gen/ + web/src/lib/proto) OFFLINE using
@@ -29,6 +29,7 @@ WORKDIR /src
 COPY Makefile ./
 COPY api ./api
 # Produces /src/gen/{proto,openapi} and /src/web/src/lib/proto (+ python stubs).
+COPY web/package.json web/package-lock.json ./web/
 RUN make proto
 
 # ---- stage 2: build the static SPA -----------------------------------------

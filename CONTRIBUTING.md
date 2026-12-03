@@ -22,10 +22,9 @@ Prerequisites:
 - Go (version in `go.mod`) and Node (version in `web/.nvmrc`)
 - Docker (for the Postgres+TimescaleDB+PostGIS+MinIO+NATS dev stack)
 - `make`, plus the pinned gate tools: `make tools proto-tools` (golangci-lint,
-  govulncheck, go-licenses, fleetlint, buf and the Go proto plugins);
-  `protoc-gen-es` (`npm i -g @bufbuild/protoc-gen-es@<version in
-  docker/Dockerfile.build-base>`) and [gitleaks](https://github.com/gitleaks/gitleaks)
-  come from their own releases. `docker/Dockerfile.build-base` carries all of them.
+  govulncheck, go-licenses, fleetlint, buf and the Go proto plugins).
+  [gitleaks](https://github.com/gitleaks/gitleaks) comes from its own releases.
+  `docker/Dockerfile.build-base` carries the toolchain.
 - Git hooks: `prek install` (runs `.pre-commit-config.yaml`; `make check` on push)
 
 Quick start:

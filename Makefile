@@ -1,7 +1,7 @@
 # Task-runner contract (https://fleetlint.org/baseline/#task-runner-contract). `make check` is the definition of green.
 #
 # Fresh checkout:
-#   make tools proto-tools   # pinned Go tools into $(go env GOPATH)/bin (protoc-gen-es: see docker/Dockerfile.build-base)
+#   make tools proto-tools   # pinned Go tools into $(go env GOPATH)/bin
 #   make proto               # Go + TS stubs (gen/proto is committed, web/src/lib/proto is not)
 #   make check               # lint, tests, coverage, audit, build, fleetlint
 #
@@ -14,6 +14,10 @@ SHELL := bash
 MAIN_BRANCH ?= main
 
 GO        ?= go
+GO_ROOT := $(shell $(GO) env GOROOT)
+GO_BIN    := $(or $(shell $(GO) env GOBIN),$(shell $(GO) env GOPATH)/bin)
+export PATH := $(GO_ROOT)/bin:$(GO_BIN):$(PATH)
+LOAD_DEV_ENV = set -a; if [ -f dev.env ]; then . ./dev.env; fi; set +a
 BUF       ?= buf
 BIN_DIR   := bin
 # web/node_modules can carry stray Go sources; keep them out of every Go gate.
@@ -60,7 +64,7 @@ LDFLAGS := -X main.Version=$(shell git describe --tags --always --dirty 2>/dev/n
 .PHONY: help tools proto-tools fmt lint vet test cover audit build dist check-fast check release tidy clean \
 	install mutate test-race test-integration test-db-up test-db-down web-deps web-lint web-check web-test web-cover web-audit web-build \
 	proto proto-lint proto-format proto-check proto-breaking migrate-up migrate-status migrate-redo run \
-	dev-up dev-down dev-logs dev-server dev-web all
+	dev-up dev-down dev-logs dev-server dev-web all fleetlint-check
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*##' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -116,7 +120,7 @@ cover: web-cover ## coverage gates: Go total (gen/ excluded) >= COVER_MIN (with 
 # go-licenses spots stdlib packages by GOROOT; pass the active toolchain's, not the one it was built with
 audit: web-audit ## vulnerabilities, licenses, tidy module graph, secrets
 	govulncheck $(PKGS)
-	GOROOT=$$($(GO) env GOROOT) go-licenses check $(PKGS) --ignore github.com/opencairn-org/cairn-core --allowed_licenses=$(LICENSES)
+	GOROOT="$(GO_ROOT)" go-licenses check $(PKGS) --ignore github.com/opencairn-org/cairn-core --allowed_licenses=$(LICENSES)
 	$(GO) mod tidy -diff
 	gitleaks git --no-banner --redact .
 
@@ -136,6 +140,9 @@ check-fast: ## before every commit (< 30 s)
 
 check: proto-check proto-breaking lint test cover audit build ## definition of green (< 10 min)
 	fleetlint check --fail-on error
+
+fleetlint-check:
+	fleetlint check --fail-on error --color=false
 
 release: ## refuse dirty/non-main -> check -> signed tag V (its CHANGELOG.md section must exist); pushing the tag publishes the image and the GitHub release
 	@test -n "$(V)" || { echo "usage: make release V=vX.Y.Z"; exit 1; }
@@ -183,8 +190,10 @@ test-db-down: ## stop the test database
 # ----------------------------------------------------------------------------
 
 # The TS proto stubs are not committed; generate them on first use. npm ci reruns when the lockfile changes.
-web-deps: $(WEB)/node_modules/.package-lock.json
+web-deps: web-install
 	test -d $(WEB)/src/lib/proto || $(MAKE) proto
+
+web-install: $(WEB)/node_modules/.package-lock.json
 
 $(WEB)/node_modules/.package-lock.json: $(WEB)/package-lock.json
 	cd $(WEB) && npm ci
@@ -204,6 +213,7 @@ web-audit: web-deps ## npm audit (high+), licenses, unused dependencies
 	cd $(WEB)
 	npm audit --audit-level=high
 	npm run licenses
+	npx svelte-kit sync
 	npm run unused
 
 web-build: web-deps ## vite build (node adapter) + static SPA build
@@ -219,8 +229,8 @@ web-build: web-deps ## vite build (node adapter) + static SPA build
 # ones, docker/Dockerfile.build-base carries all of them. Provider-worker stubs live in their own repos.
 # ----------------------------------------------------------------------------
 
-proto: ## generate proto stubs
-	cd api/proto && $(BUF) generate
+proto: web-install ## generate proto stubs
+	cd api/proto && PATH="$(abspath $(WEB)/node_modules/.bin):$$PATH" $(BUF) generate
 
 proto-lint: ## buf lint
 	cd api/proto && $(BUF) lint
@@ -249,13 +259,14 @@ migrate-status:
 migrate-redo:
 	$(GO) run ./cmd/server migrate redo
 
-run: ## run the server
+run: ## run the server with dev.env if present
+	$(LOAD_DEV_ENV)
 	$(GO) run ./cmd/server serve
 
 # ----------------------------------------------------------------------------
 # Local dev: supporting services in docker compose, binaries on the host with live-reload.
 #
-#   make dev-up                  # postgres + nats + minio + mailpit (compose)
+#   make dev-up                  # Postgres + NATS + Silo (minio) + Mailpit (compose)
 #   cp dev.env.example dev.env   # once; tweak if needed
 #   make dev-server              # shell 2: Go server, rebuilds on save (air)
 #   make dev-web                 # shell 3: SvelteKit dev server (vite HMR)
@@ -278,7 +289,9 @@ dev-logs:
 	$(DEV_COMPOSE) logs -f
 
 dev-server:
-	set -a; [ -f dev.env ] && . ./dev.env; set +a; $(AIR) -c .air.server.toml
+	$(LOAD_DEV_ENV)
+	$(AIR) -c .air.server.toml
 
-dev-web:
-	set -a; [ -f dev.env ] && . ./dev.env; set +a; cd $(WEB) && npm run dev
+dev-web: web-deps
+	$(LOAD_DEV_ENV)
+	cd $(WEB) && npm run dev
