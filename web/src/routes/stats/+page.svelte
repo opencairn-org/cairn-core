@@ -4,8 +4,8 @@
 	import LoadError from '#lib/components/LoadError.svelte';
 	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 	import { formatDistance, formatDuration, formatElevation } from '#lib/format.js';
+	import type { Facet } from '#lib/activity-filter.svelte.js';
 
-	type Facet = { value: string; count: number };
 	type Year = {
 		year: number;
 		count: number;

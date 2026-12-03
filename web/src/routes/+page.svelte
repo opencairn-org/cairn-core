@@ -5,6 +5,7 @@
 	import LoadError from '#lib/components/LoadError.svelte';
 	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 	import { fetchJSON } from '#lib/http.js';
+	import type { Facet } from '#lib/activity-filter.svelte.js';
 	import {
 		formatDistance,
 		formatDuration,
@@ -14,7 +15,6 @@
 
 	let { data } = $props();
 
-	type Facet = { value: string; count: number };
 	type Recent = {
 		id: string;
 		title: string;
