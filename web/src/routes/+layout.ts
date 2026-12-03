@@ -1,3 +1,4 @@
+import { whileReachable } from '#lib/backend.svelte.js';
 import { connectClients, isUnauthenticated } from '#lib/connect.js';
 import {
 	type User,
@@ -37,35 +38,38 @@ async function loadFeatures(fetch: typeof globalThis.fetch): Promise<InstanceFea
 
 export const load: LayoutLoad = async ({ fetch, url }) => {
 	const clients = connectClients(fetch, url.origin);
+	// An unreachable backend says nothing about the session: reading it as
+	// "logged out" would bounce every guarded page to /login. Hold the
+	// navigation until it's back instead (BackendBanner shows meanwhile).
+	const current = await whileReachable(() => clients.auth.getCurrentUser({})).catch(
+		(err: unknown) => {
+			// Backend reachable but errored — render the shell anyway so a
+			// transient hiccup doesn't take the whole UI down.
+			if (!isUnauthenticated(err)) console.warn('GetCurrentUser failed', err);
+			return null;
+		}
+	);
+	// After the user, so an outage can't leave the features at "off".
 	const features = await loadFeatures(fetch);
+	if (!current) return { user: null, permissions: [], unreadCount: 0, features };
+
+	// Best-effort unread count for the header bell; never fail the shell on it.
+	let unreadCount = 0;
 	try {
-		const res = await clients.auth.getCurrentUser({});
-		// Best-effort unread count for the header bell; never fail the shell on it.
-		let unreadCount = 0;
-		try {
-			const n = await clients.notification.listNotifications({
-				onlyUnread: true,
-				page: { cursor: '', limit: 50 }
-			});
-			unreadCount = n.notifications.length;
-		} catch {
-			/* ignore */
-		}
-		return {
-			user: userToView(res.user),
-			permissions: res.permissions ?? [],
-			unreadCount,
-			features
-		};
-	} catch (err) {
-		if (isUnauthenticated(err)) {
-			return { user: null, permissions: [], unreadCount: 0, features };
-		}
-		// Backend reachable but errored — render the shell anyway so a
-		// transient hiccup doesn't take the whole UI down.
-		console.warn('GetCurrentUser failed', err);
-		return { user: null, permissions: [], unreadCount: 0, features };
+		const n = await clients.notification.listNotifications({
+			onlyUnread: true,
+			page: { cursor: '', limit: 50 }
+		});
+		unreadCount = n.notifications.length;
+	} catch {
+		/* ignore */
 	}
+	return {
+		user: userToView(current.user),
+		permissions: current.permissions ?? [],
+		unreadCount,
+		features
+	};
 };
 
 export interface UserView {

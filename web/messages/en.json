@@ -146,5 +146,19 @@
 	"review_dup_hint": "Looks like the same workout imported twice from one provider.",
 	"review_dup_other": "Other copy",
 	"review_dup_merge": "Merge",
-	"review_dup_keep": "Keep both"
+	"review_dup_keep": "Keep both",
+	"backend_down_title": "Can't reach the Cairn server.",
+	"backend_down_detail": "Nothing can be loaded or saved until it's back. Your data stays on the server.",
+	"backend_retry_in": "Retrying in {seconds}s",
+	"backend_checking": "Checking…",
+	"backend_retry_now": "Retry now",
+	"backend_restored": "The Cairn server is reachable again.",
+	"backend_reload": "Reload data",
+	"backend_dismiss": "Dismiss",
+	"backend_unavailable": "Can't be loaded while the server is unreachable.",
+	"load_failed": "Couldn't load this: {message}",
+	"backend_action_unreachable": "Not done: the server is unreachable. Try again once it's back.",
+	"action_failed": "Something went wrong. Please try again.",
+	"error_page_title": "Something went wrong",
+	"error_page_back": "Back to the overview"
 }

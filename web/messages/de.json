@@ -146,5 +146,19 @@
 	"review_dup_hint": "Scheint dasselbe Training zu sein, zweimal vom selben Anbieter importiert.",
 	"review_dup_other": "Andere Kopie",
 	"review_dup_merge": "Zusammenführen",
-	"review_dup_keep": "Beide behalten"
+	"review_dup_keep": "Beide behalten",
+	"backend_down_title": "Der Cairn-Server ist nicht erreichbar.",
+	"backend_down_detail": "Bis er wieder da ist, kann nichts geladen oder gespeichert werden. Deine Daten bleiben auf dem Server.",
+	"backend_retry_in": "Neuer Versuch in {seconds} s",
+	"backend_checking": "Prüfe…",
+	"backend_retry_now": "Jetzt erneut versuchen",
+	"backend_restored": "Der Cairn-Server ist wieder erreichbar.",
+	"backend_reload": "Daten neu laden",
+	"backend_dismiss": "Schließen",
+	"backend_unavailable": "Kann nicht geladen werden, solange der Server nicht erreichbar ist.",
+	"load_failed": "Konnte nicht geladen werden: {message}",
+	"backend_action_unreachable": "Nicht ausgeführt: Der Server ist nicht erreichbar. Versuch es erneut, sobald er wieder da ist.",
+	"action_failed": "Etwas ist schiefgelaufen. Bitte versuch es erneut.",
+	"error_page_title": "Etwas ist schiefgelaufen",
+	"error_page_back": "Zurück zur Übersicht"
 }
