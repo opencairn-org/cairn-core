@@ -6,6 +6,25 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- The web app no longer mistakes an unreachable server for an answer (#267).
+  With the API down, the app showed you as signed out, Login showed no sign-in
+  methods, and lists and stats showed their "nothing here yet" states. Every
+  page now shows one banner instead. It retries on its own, with back-off up to
+  30 s, and has a "Retry now" button. Once the server answers again, the page
+  reloads its data. When the server is up but a request fails, the page shows
+  that error where the data would be. Empty states only appear after a
+  successful response.
+- Several failed requests in the web app went unreported:
+  - forgot password said a reset link was on its way;
+  - reporting a user always said it was submitted;
+  - hiding an activity (moderation) reported success;
+  - a photo upload's result was ignored.
+
+  Each now shows the server's error. Settings pages whose load failed showed
+  defaults, and saving them would have overwritten the stored merge policy or
+  quiet hours. They now show the error instead of the form.
+
 ## [0.7.4] — 2026-11-20
 
 Drop-in for 0.7.3: no migration, no change to the configuration. Server
