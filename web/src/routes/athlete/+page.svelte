@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDateOnly } from '#lib/format.js';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
 
 	type Spec = { key: string; label: string; unit: string; min: number; max: number };
 	type Entry = { id: string; key: string; effective_date: string; value: number };
@@ -9,6 +12,7 @@
 	let entries = $state<Entry[]>([]);
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 
 	// per-metric "add entry" draft, keyed by metric key
 	let draft = $state<Record<string, { date: string; value: string }>>({});
@@ -55,15 +59,14 @@
 	async function load() {
 		loading = true;
 		try {
-			const res = await fetch('/api/athlete/metrics');
-			if (res.ok) {
-				const d = await res.json();
-				specs = d.specs ?? [];
-				entries = d.entries ?? [];
-				for (const s of specs) if (!draft[s.key]) draft[s.key] = { date: today(), value: '' };
-			}
-		} catch {
-			/* ignore */
+			const d = await fetchJSON<{ specs?: Spec[]; entries?: Entry[] }>('/api/athlete/metrics');
+			specs = d.specs ?? [];
+			entries = d.entries ?? [];
+			for (const s of specs) if (!draft[s.key]) draft[s.key] = { date: today(), value: '' };
+			failure = null;
+		} catch (e) {
+			// A failed refresh after an edit keeps the last good values on screen.
+			failure = loadFailure(e);
 		}
 		loading = false;
 	}
@@ -92,20 +95,21 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ key: spec.key, effective_date: d.date, value })
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			draft[spec.key] = { date: today(), value: '' };
 			await load();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		}
 	}
 
 	async function remove(id: string) {
+		error = null;
 		try {
-			await fetch(`/api/athlete/metrics/${id}`, { method: 'DELETE' });
+			await ensureOk(await fetch(`/api/athlete/metrics/${id}`, { method: 'DELETE' }));
 			await load();
-		} catch {
-			/* ignore */
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		}
 	}
 
@@ -114,11 +118,11 @@
 		recalcMsg = null;
 		try {
 			const res = await fetch('/api/athlete/recalculate', { method: 'POST' });
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			const d = await res.json();
 			recalcMsg = `Recalculated ${d.recomputed} activities · ${d.training_load_days} training-load days updated.`;
 		} catch (e) {
-			recalcMsg = `Failed: ${(e as Error).message}`;
+			recalcMsg = `Failed: ${failureText(loadFailure(e))}`;
 		} finally {
 			recalcBusy = false;
 		}
@@ -172,6 +176,7 @@
 	{#if loading}
 		<div class="text-sm text-zinc-500">Loading…</div>
 	{:else}
+		{#if failure}<LoadError {failure} />{/if}
 		<div class="grid gap-4 lg:grid-cols-2">
 			{#each specs as spec (spec.key)}
 				{@const why = WHY[spec.key]}

@@ -5,19 +5,30 @@
 	import WorkerPools from '#lib/components/WorkerPools.svelte';
 	import ProviderRegistry from '#lib/components/ProviderRegistry.svelte';
 	import InviteManager from '#lib/components/InviteManager.svelte';
+	import { failureText, loadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
 
+	// Roles the server accepted this visit, so a failed change can snap the
+	// select back instead of showing a role that wasn't saved.
+	const accepted: Record<string, string> = {};
+
 	// Promote/demote a user (delegated administration: user → moderator → admin).
-	async function setRole(id: string, role: string) {
-		const res = await fetch(`/api/admin/users/${id}/role`, {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ role })
-		});
-		if (!res.ok) {
-			alert('Failed to update role: ' + (await res.text()).trim());
+	async function setRole(u: { id: string; role: string }, select: HTMLSelectElement) {
+		const role = select.value;
+		try {
+			const res = await fetch(`/api/admin/users/${u.id}/role`, {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ role })
+			});
+			await ensureOk(res);
+			accepted[u.id] = role;
+		} catch (e) {
+			select.value = accepted[u.id] ?? u.role;
+			alert('Failed to update role: ' + failureText(loadFailure(e)));
 		}
 	}
 </script>
@@ -75,7 +86,7 @@
 						<span>{u.activityCount} acts</span>
 						<select
 							value={u.role}
-							onchange={(e) => setRole(u.id, (e.currentTarget as HTMLSelectElement).value)}
+							onchange={(e) => setRole(u, e.currentTarget as HTMLSelectElement)}
 							class="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-xs text-zinc-300"
 							aria-label="user role"
 						>

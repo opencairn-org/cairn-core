@@ -3,6 +3,9 @@
 	import { page } from '$app/state';
 	import ActivityMap from '#lib/components/ActivityMap.svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import { decodePolylineLonLat } from '#lib/polyline.js';
 	import { formatDistance, formatDuration, formatDate, formatElevation } from '#lib/format.js';
 
@@ -34,19 +37,21 @@
 	let efforts = $state<Effort[]>([]);
 	let loading = $state(true);
 	let notFound = $state(false);
+	let failure = $state<LoadFailure | null>(null);
 
 	onMount(async () => {
 		try {
 			const res = await fetch(`/api/segments/${page.params.id}`);
 			if (res.status === 404) {
 				notFound = true;
-			} else if (res.ok) {
-				const d = await res.json();
+			} else {
+				const d = await (await ensureOk(res)).json();
 				segment = d.segment;
 				efforts = d.efforts ?? [];
 			}
-		} catch {
-			/* ignore */
+		} catch (e) {
+			// Only a 404 is "not found"; anything else is a failure to say so.
+			failure = loadFailure(e);
 		}
 		loading = false;
 	});
@@ -94,6 +99,8 @@
 <div class="space-y-6">
 	{#if loading}
 		<div class="text-sm text-zinc-500">Loading…</div>
+	{:else if failure}
+		<LoadError {failure} />
 	{:else if notFound || !segment}
 		<div
 			class="rounded-lg border border-zinc-800 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400"

@@ -1,12 +1,16 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { responseError } from '#lib/http.js';
 
 	type ScopeInfo = { scope: string; description: string; write: boolean };
 	type Info = { client_name: string; client_id: string; scopes: ScopeInfo[] };
 
 	let loading = $state(true);
 	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 	let info = $state<Info | null>(null);
 	let submitting = $state(false);
 
@@ -28,13 +32,16 @@
 				location.href = '/login?next=' + encodeURIComponent(next);
 				return;
 			}
+			// A 4xx is the server's verdict on the request; a 5xx (or an outage)
+			// says nothing about it, so it must not read as "invalid".
+			if (res.status >= 500) throw await responseError(res);
 			if (!res.ok) {
 				error = (await res.text()) || 'This authorization request is invalid.';
 				return;
 			}
 			info = (await res.json()) as Info;
 		} catch (e) {
-			error = (e as Error).message;
+			failure = loadFailure(e);
 		} finally {
 			loading = false;
 		}
@@ -61,14 +68,16 @@
 				})
 			});
 			if (!res.ok) {
-				error = (await res.text()) || 'Could not complete authorization.';
+				error = failureText(
+					loadFailure(new Error((await res.text()) || 'Could not complete authorization.'))
+				);
 				submitting = false;
 				return;
 			}
 			const body = (await res.json()) as { redirect_uri: string };
 			location.href = body.redirect_uri; // back to the client (with code or error)
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 			submitting = false;
 		}
 	}
@@ -92,6 +101,8 @@
 
 		{#if loading}
 			<p class="text-sm text-zinc-400">Loading authorization request…</p>
+		{:else if failure}
+			<LoadError {failure} />
 		{:else if error}
 			<div class="rounded-lg border border-red-700/50 bg-red-950/30 px-4 py-3 text-sm text-red-300">
 				{error}

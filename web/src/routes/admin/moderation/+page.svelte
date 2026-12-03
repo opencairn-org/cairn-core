@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { formatRelativeDate } from '#lib/format.js';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
+	import LoadError from '#lib/components/LoadError.svelte';
 
 	type Report = {
 		id: string;
@@ -13,35 +16,55 @@
 
 	let reports = $state<Report[]>([]);
 	let statusFilter = $state('open');
-	let error = $state<string | null>(null);
+	let loaded = $state(false);
+	// "No reports." only after the queue answered.
+	let failure = $state<LoadFailure | null>(null);
+	// Per-report action failures, shown on the report's card.
+	let actionError = $state<Record<string, string>>({});
 
 	async function load() {
-		error = null;
+		failure = null;
 		try {
-			const res = await fetch(`/api/admin/reports?status=${statusFilter}`);
-			if (!res.ok) throw new Error((await res.text()).trim());
-			reports = (await res.json()).reports ?? [];
+			reports =
+				(await fetchJSON<{ reports?: Report[] }>(`/api/admin/reports?status=${statusFilter}`))
+					.reports ?? [];
 		} catch (e) {
-			error = (e as Error).message;
+			failure = loadFailure(e);
+		}
+		loaded = true;
+	}
+
+	async function act(reportId: string, send: () => Promise<Response>): Promise<boolean> {
+		actionError = { ...actionError, [reportId]: '' };
+		try {
+			await ensureOk(await send());
+			return true;
+		} catch (e) {
+			actionError = { ...actionError, [reportId]: failureText(loadFailure(e)) };
+			return false;
 		}
 	}
 
 	async function resolve(id: string, status: string) {
-		const res = await fetch(`/api/admin/reports/${id}/resolve`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ status })
-		});
-		if (res.ok) reports = reports.filter((r) => r.id !== id);
+		const ok = await act(id, () =>
+			fetch(`/api/admin/reports/${id}/resolve`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ status })
+			})
+		);
+		if (ok) reports = reports.filter((r) => r.id !== id);
 	}
 
-	async function hideActivity(id: string) {
-		await fetch(`/api/admin/activities/${id}/hide`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ hidden: true })
-		});
-		alert('Activity hidden from all non-owner views.');
+	async function hideActivity(r: Report) {
+		const ok = await act(r.id, () =>
+			fetch(`/api/admin/activities/${r.target_id}/hide`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ hidden: true })
+			})
+		);
+		if (ok) alert('Activity hidden from all non-owner views.');
 	}
 
 	$effect(() => {
@@ -63,13 +86,15 @@
 		</select>
 	</div>
 
-	{#if error}<p class="rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>{/if}
-	{#if reports.length === 0}
+	{#if failure}
+		<LoadError {failure} />
+	{:else if loaded && reports.length === 0}
 		<p class="rounded-lg border border-dashed p-8 text-center text-sm text-gray-500">No reports.</p>
 	{/if}
 
 	<div class="space-y-3">
-		{#each reports as r (r.id)}
+		<!-- A failed reload under a new filter must not show the old filter's reports. -->
+		{#each failure ? [] : reports as r (r.id)}
 			<div class="rounded-lg border bg-white p-4 shadow-sm">
 				<div
 					class="mb-1 flex items-center justify-between text-xs text-gray-500 max-md:flex-wrap max-md:gap-1"
@@ -82,7 +107,7 @@
 				<div class="mt-3 flex gap-2 max-md:flex-wrap">
 					{#if r.target_kind === 'activity'}
 						<button
-							onclick={() => hideActivity(r.target_id)}
+							onclick={() => hideActivity(r)}
 							class="rounded border px-3 py-1 text-xs text-red-600 hover:bg-red-50"
 						>
 							Hide activity
@@ -101,6 +126,9 @@
 						Dismiss
 					</button>
 				</div>
+				{#if actionError[r.id]}
+					<p class="mt-2 text-xs text-red-600">{actionError[r.id]}</p>
+				{/if}
 			</div>
 		{/each}
 	</div>

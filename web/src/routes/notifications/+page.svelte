@@ -12,6 +12,8 @@
 	};
 	import { formatRelativeDate } from '#lib/format.js';
 	import { clients, isUnauthenticated } from '#lib/connect.js';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure } from '#lib/backend.svelte.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -29,7 +31,7 @@
 			await refreshAll();
 		} catch (err) {
 			if (isUnauthenticated(err)) return goto('/login');
-			actionError = (err as Error).message;
+			actionError = failureText(loadFailure(err));
 		} finally {
 			busy = false;
 		}
@@ -43,7 +45,7 @@
 			await refreshAll();
 		} catch (err) {
 			if (isUnauthenticated(err)) return goto('/login');
-			actionError = (err as Error).message;
+			actionError = failureText(loadFailure(err));
 		} finally {
 			busy = false;
 		}
@@ -102,7 +104,9 @@
 		</div>
 	{/if}
 
-	{#if data.notifications.length === 0}
+	{#if data.failure}
+		<LoadError failure={data.failure} />
+	{:else if data.notifications.length === 0}
 		<div
 			class="rounded-lg border border-dashed border-zinc-700 bg-zinc-900/30 p-8 text-center text-sm text-zinc-400"
 		>

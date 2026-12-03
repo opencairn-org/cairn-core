@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import { formatDistance, formatDuration, formatRelativeDate } from '#lib/format.js';
 
 	type Owner = { id: string; username: string; display_name: string; avatar_url: string };
@@ -23,22 +26,22 @@
 	let offset = $state(0);
 	let hasMore = $state(false);
 	let loading = $state(false);
-	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 
 	async function load(reset: boolean) {
 		loading = true;
-		error = null;
+		failure = null;
 		try {
 			const off = reset ? 0 : offset;
 			const res = await fetch(`/api/feed/following?limit=30&offset=${off}`);
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			const body = await res.json();
 			const fresh = body.activities ?? [];
 			items = off === 0 ? fresh : [...items, ...fresh];
 			hasMore = body.has_more;
 			offset = off + fresh.length;
 		} catch (e) {
-			error = (e as Error).message;
+			failure = loadFailure(e);
 		} finally {
 			loading = false;
 		}
@@ -52,11 +55,10 @@
 <div class="mx-auto max-w-2xl px-4 py-6">
 	<h1 class="mb-4 text-xl font-semibold">Following</h1>
 
-	{#if error}
-		<p class="rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>
-	{/if}
+	{#if failure}<LoadError {failure} />{/if}
 
-	{#if items.length === 0 && !loading}
+	<!-- "Nothing here" only for a successful empty answer. -->
+	{#if items.length === 0 && !loading && !failure}
 		<div class="rounded-lg border border-dashed p-8 text-center text-sm text-zinc-400">
 			Nothing here yet. Follow other athletes to see their activities.
 			<div class="mt-2">

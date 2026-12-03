@@ -6,6 +6,7 @@
 	import { enumValue } from '#lib/proto-helpers.js';
 	import { ACTIVITY_TYPES } from '#lib/activity-types.js';
 	import { formatDistance, formatDuration, formatDateOnly } from '#lib/format.js';
+	import { failureText, loadFailure } from '#lib/backend.svelte.js';
 	import {
 		GEAR_KINDS,
 		gearKindLabel,
@@ -36,14 +37,17 @@
 	let error = $state<string | null>(null);
 	let busy = $state(false);
 
-	async function run(fn: () => Promise<unknown>) {
+	// Resolves false when the action failed (its error is shown).
+	async function run(fn: () => Promise<unknown>): Promise<boolean> {
 		busy = true;
 		error = null;
 		try {
 			await fn();
 			await invalidateAll();
+			return true;
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
+			return false;
 		} finally {
 			busy = false;
 		}
@@ -416,7 +420,11 @@
 						<select
 							value={defaultsByType[t] ?? ''}
 							disabled={busy}
-							onchange={(e) => setDefault(t, (e.currentTarget as HTMLSelectElement).value)}
+							onchange={async (e) => {
+								const sel = e.currentTarget as HTMLSelectElement;
+								// Snap back: the select must not show a default that wasn't saved.
+								if (!(await setDefault(t, sel.value))) sel.value = defaultsByType[t] ?? '';
+							}}
 							class="w-48 {select}"
 						>
 							<option value="">—</option>

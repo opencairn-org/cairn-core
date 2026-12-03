@@ -2,6 +2,9 @@
 	import { onMount } from 'svelte';
 	import { formatDate } from '#lib/format.js';
 	import ActivityNav from '#lib/components/ActivityNav.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON, responseError } from '#lib/http.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -11,29 +14,44 @@
 	type ShareLink = { token: string; path: string; created_at: string; active: boolean };
 	let shareLinks = $state<ShareLink[]>([]);
 	let shareBusy = $state(false);
+	// A failed list must not read as "no active share links" — a live link
+	// the user can't see is one they can't revoke.
+	let sharesFailure = $state<LoadFailure | null>(null);
+	let shareError = $state<string | null>(null);
 	async function loadShares() {
 		try {
-			const res = await fetch(`/api/activities/${a.id}/shares`);
-			if (res.ok) shareLinks = (await res.json()).links ?? [];
-		} catch {
-			/* ignore */
+			const b = await fetchJSON<{ links?: ShareLink[] }>(`/api/activities/${a.id}/shares`);
+			shareLinks = b.links ?? [];
+			sharesFailure = null;
+		} catch (e) {
+			sharesFailure = loadFailure(e);
 		}
 	}
 	async function createShare() {
 		shareBusy = true;
+		shareError = null;
 		try {
-			const res = await fetch(`/api/activities/${a.id}/share`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' }
-			});
-			if (res.ok) await loadShares();
+			await ensureOk(
+				await fetch(`/api/activities/${a.id}/share`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' }
+				})
+			);
+			await loadShares();
+		} catch (e) {
+			shareError = failureText(loadFailure(e));
 		} finally {
 			shareBusy = false;
 		}
 	}
 	async function revokeShare(token: string) {
-		const res = await fetch(`/api/shares/${token}`, { method: 'DELETE' });
-		if (res.ok) shareLinks = shareLinks.filter((l) => l.token !== token);
+		shareError = null;
+		try {
+			await ensureOk(await fetch(`/api/shares/${token}`, { method: 'DELETE' }));
+			shareLinks = shareLinks.filter((l) => l.token !== token);
+		} catch (e) {
+			shareError = failureText(loadFailure(e));
+		}
 	}
 	function shareURL(path: string): string {
 		return typeof window !== 'undefined' ? window.location.origin + path : path;
@@ -83,18 +101,17 @@
 	};
 
 	let payload = $state<ManagePayload | null>(null);
-	let loadError = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 	let busy = $state<string | null>(null); // which action is running
 	let actionMsg = $state<{ ok: boolean; text: string } | null>(null);
 
 	async function loadManage() {
-		loadError = null;
+		failure = null;
 		try {
-			const res = await fetch(`/api/activities/${a.id}/manage`);
-			if (!res.ok) throw new Error(await res.text());
-			payload = await res.json();
+			payload = await fetchJSON<ManagePayload>(`/api/activities/${a.id}/manage`);
 		} catch (e) {
-			loadError = (e as Error).message || 'failed to load';
+			// Keeps the last payload (after an action's reload) beside the error.
+			failure = loadFailure(e);
 		}
 	}
 	// --- export customization ---
@@ -116,14 +133,16 @@
 	async function loadExportOptions() {
 		try {
 			const res = await fetch(`/api/activities/${a.id}/export/options`);
-			if (!res.ok) return; // no stream to export — keep plain buttons
+			// No options (no stream, or a failure): the plain buttons still do a
+			// full export, so nothing is missing.
+			if (!res.ok) return;
 			const av = (await res.json()).available ?? {};
 			exportAvail = av;
 			const sel: Record<string, boolean> = {};
 			for (const [key] of exportFeatures) if (av[key]) sel[key] = true;
 			exportSel = sel;
 		} catch {
-			/* ignore — buttons fall back to full export */
+			/* ignore — see above: buttons fall back to full export */
 		}
 	}
 	const exportExclude = $derived(
@@ -158,8 +177,8 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: '{}'
 			});
+			if (!res.ok) throw await responseError(res);
 			const body = await res.json().catch(() => ({}));
-			if (!res.ok) throw new Error(body.error || res.statusText);
 			let text = `${label} done.`;
 			if (Array.isArray(body.warnings) && body.warnings.length > 0) {
 				text = `${label} finished with ${body.warnings.length} warning(s): ${body.warnings.join('; ')}`;
@@ -169,7 +188,7 @@
 			actionMsg = { ok: true, text };
 			await loadManage();
 		} catch (e) {
-			actionMsg = { ok: false, text: (e as Error).message };
+			actionMsg = { ok: false, text: failureText(loadFailure(e)) };
 		} finally {
 			busy = null;
 		}
@@ -197,15 +216,14 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: '{}'
 			});
-			const body = await res.json().catch(() => ({}));
-			if (!res.ok) throw new Error(body.error || (await res.text?.()) || res.statusText);
+			if (!res.ok) throw await responseError(res);
 			actionMsg = {
 				ok: true,
 				text: `Re-fetch queued — the source will update once the ${s.provider} worker processes it.`
 			};
 			await loadManage();
 		} catch (e) {
-			actionMsg = { ok: false, text: (e as Error).message };
+			actionMsg = { ok: false, text: failureText(loadFailure(e)) };
 		} finally {
 			busy = null;
 		}
@@ -226,15 +244,14 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ mode: 'reparse' })
 			});
-			const body = await res.json().catch(() => ({}));
-			if (!res.ok) throw new Error(body.error || res.statusText);
+			if (!res.ok) throw await responseError(res);
 			actionMsg = {
 				ok: true,
 				text: 'Re-parse queued — the source will update from its archive shortly.'
 			};
 			await loadManage();
 		} catch (e) {
-			actionMsg = { ok: false, text: (e as Error).message };
+			actionMsg = { ok: false, text: failureText(loadFailure(e)) };
 		} finally {
 			busy = null;
 		}
@@ -255,8 +272,8 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ reason: 'user_detach' })
 			});
+			if (!res.ok) throw await responseError(res);
 			const body = await res.json().catch(() => ({}));
-			if (!res.ok) throw new Error(body.error || res.statusText);
 			actionMsg = {
 				ok: true,
 				text: body.soft_deleted
@@ -265,7 +282,7 @@
 			};
 			await loadManage();
 		} catch (e) {
-			actionMsg = { ok: false, text: (e as Error).message };
+			actionMsg = { ok: false, text: failureText(loadFailure(e)) };
 		} finally {
 			busy = null;
 		}
@@ -286,12 +303,11 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ source_id: s.id })
 			});
-			const body = await res.json().catch(() => ({}));
-			if (!res.ok) throw new Error(body.error || res.statusText);
+			if (!res.ok) throw await responseError(res);
 			actionMsg = { ok: true, text: 'Source split into its own activity.' };
 			await loadManage();
 		} catch (e) {
-			actionMsg = { ok: false, text: (e as Error).message };
+			actionMsg = { ok: false, text: failureText(loadFailure(e)) };
 		} finally {
 			busy = null;
 		}
@@ -337,10 +353,8 @@
 		</p>
 	</header>
 
-	{#if loadError}
-		<div class="rounded-lg border border-red-900/50 bg-red-950/30 p-4 text-sm text-red-300">
-			{loadError}
-		</div>
+	{#if failure}
+		<LoadError {failure} />
 	{/if}
 
 	<!-- Export -->
@@ -413,6 +427,7 @@
 			>
 				{shareBusy ? 'Creating…' : 'Create share link'}
 			</button>
+			{#if shareError}<p class="mt-2 text-xs text-red-300">{shareError}</p>{/if}
 		</div>
 		<ul class="space-y-2">
 			{#each shareLinks as l (l.token)}
@@ -439,7 +454,9 @@
 					</button>
 				</li>
 			{/each}
-			{#if shareLinks.length === 0}
+			{#if sharesFailure}
+				<li><LoadError failure={sharesFailure} inline /></li>
+			{:else if shareLinks.length === 0}
 				<li class="text-xs text-zinc-600">No active share links.</li>
 			{/if}
 		</ul>
@@ -745,7 +762,7 @@
 			</ul>
 		{:else if payload}
 			<p class="text-sm text-zinc-500">No sources.</p>
-		{:else if !loadError}
+		{:else if !failure}
 			<p class="text-sm text-zinc-500">Loading…</p>
 		{/if}
 	</section>

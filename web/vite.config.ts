@@ -5,6 +5,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import tailwindcss from '@tailwindcss/vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { defineConfig } from 'vitest/config';
+import { svelteTesting } from '@testing-library/svelte/vite';
 
 // Where the Go server listens during dev. Override with CAIRN_API_ORIGIN when
 // :8080 is taken (e.g. `export CAIRN_API_ORIGIN=http://localhost:8090` to match
@@ -77,11 +78,32 @@ export default defineConfig({
 		}
 	},
 	test: {
-		include: ['src/**/*.test.ts'],
-		environment: 'node',
+		// Pure modules and route loads run in node; components (*.svelte.test.ts)
+		// mount in jsdom against Svelte's browser build.
+		projects: [
+			{
+				extends: true,
+				test: {
+					name: 'node',
+					include: ['src/**/*.test.ts'],
+					exclude: ['src/**/*.svelte.test.ts'],
+					environment: 'node'
+				}
+			},
+			{
+				extends: true,
+				plugins: [svelteTesting()],
+				test: {
+					name: 'dom',
+					include: ['src/**/*.svelte.test.ts'],
+					environment: 'jsdom',
+					setupFiles: ['./src/vitest-setup-dom.ts']
+				}
+			}
+		],
 		coverage: {
 			provider: 'v8',
-			// Pure TS modules; Svelte components and route loaders are covered by svelte-check only.
+			// Thresholds hold the pure TS modules; components are tested (dom project) but not gated.
 			include: ['src/lib/*.ts', 'src/routes/**/streamSeries.ts'],
 			thresholds: { lines: 95, functions: 95, branches: 95, statements: 95 }
 		}

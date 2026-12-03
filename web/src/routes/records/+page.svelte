@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 	import { formatSpeed, formatPower, formatHeartRate, formatDateOnly } from '#lib/format.js';
 
 	// Cross-provider personal records (brief §11): the all-time best per
@@ -17,7 +19,7 @@
 
 	let records = $state<Record[]>([]);
 	let loaded = $state(false);
-	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 
 	onMount(async () => {
 		try {
@@ -26,7 +28,7 @@
 			const b = await res.json();
 			records = b.records ?? [];
 		} catch (e) {
-			error = (e as Error).message || 'failed to load';
+			failure = loadFailure(e);
 		}
 		loaded = true;
 	});
@@ -118,8 +120,8 @@
 
 	{#if !loaded}
 		<p class="text-sm text-zinc-600">Loading…</p>
-	{:else if error}
-		<p class="text-sm text-red-400">{error}</p>
+	{:else if failure}
+		<LoadError {failure} />
 	{:else if records.length === 0}
 		<p class="text-sm text-zinc-500">
 			No records yet — they appear once you've imported activities with power, pace, or heart-rate

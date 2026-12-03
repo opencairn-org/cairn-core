@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
+	import LoadError from '#lib/components/LoadError.svelte';
 
 	// Per-activity-type provider priority editor (merge-layer brief §5). A policy
 	// is a default provider-priority list plus optional per-field-group overrides;
@@ -19,20 +22,23 @@
 	let loaded = $state(false);
 	let saved = $state(false);
 	let error = $state<string | null>(null);
+	// No form without the stored policy: saving blank rows over an unknown
+	// policy would wipe it.
+	let failure = $state<LoadFailure | null>(null);
 
 	onMount(async () => {
 		try {
-			const res = await fetch('/api/settings/merge-policy');
-			if (res.ok) {
-				const b = await res.json();
-				policies = b.policies ?? {};
-				instanceDefaults = b.instance_defaults ?? {};
-				for (const t of TYPES) {
-					rows[t] = (policies[t]?.default_priority ?? []).join(', ');
-				}
+			const b = await fetchJSON<{
+				policies?: Record<string, Policy>;
+				instance_defaults?: Record<string, Policy>;
+			}>('/api/settings/merge-policy');
+			policies = b.policies ?? {};
+			instanceDefaults = b.instance_defaults ?? {};
+			for (const t of TYPES) {
+				rows[t] = (policies[t]?.default_priority ?? []).join(', ');
 			}
-		} catch {
-			/* ignore */
+		} catch (e) {
+			failure = loadFailure(e);
 		}
 		loaded = true;
 	});
@@ -64,15 +70,12 @@
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({ policies: out })
 			});
-			if (!res.ok) {
-				error = 'Save failed';
-				return;
-			}
+			await ensureOk(res);
 			policies = out;
 			saved = true;
 			setTimeout(() => (saved = false), 2000);
-		} catch {
-			error = 'Save failed';
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		}
 	}
 </script>
@@ -88,7 +91,9 @@
 		default.
 	</p>
 
-	{#if loaded}
+	{#if failure}
+		<div class="mt-3"><LoadError {failure} inline /></div>
+	{:else if loaded}
 		<div class="mt-3 space-y-2">
 			{#each TYPES as t (t)}
 				<div class="flex items-center gap-3">

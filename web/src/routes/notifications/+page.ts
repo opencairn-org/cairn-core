@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { loadFailure } from '#lib/backend.svelte.js';
 import { connectClients, isUnauthenticated } from '#lib/connect.js';
 import {
 	type NotificationEvent,
@@ -24,14 +25,16 @@ export const load: PageLoad = async ({ fetch, url, parent }) => {
 		});
 		return {
 			onlyUnread,
-			notifications: res.notifications.map(notificationToView)
+			notifications: res.notifications.map(notificationToView),
+			failure: null
 		};
 	} catch (err) {
 		if (isUnauthenticated(err)) {
 			redirect(302, '/login');
 		}
 		console.warn('ListNotifications failed', err);
-		return { onlyUnread, notifications: [] };
+		// Unknown is not "no notifications": the page shows the failure instead.
+		return { onlyUnread, notifications: [], failure: loadFailure(err) };
 	}
 };
 

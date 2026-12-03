@@ -3,6 +3,9 @@
 	import { page } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
 	import AccountsSync from '#lib/components/AccountsSync.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -48,6 +51,8 @@
 	let connectedIds = $state<Set<string>>(new Set());
 	let webhookEndpoints = $state<WebhookEndpoint[]>([]);
 	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
+	let loaded = $state(false);
 
 	// Webhook endpoint for a given provider (first webhook-advertising worker).
 	function webhookFor(provider: string): WebhookEndpoint | undefined {
@@ -121,26 +126,26 @@
 				fetch('/api/accounts'),
 				fetch('/api/webhook-endpoints')
 			]);
-			if (cRes.ok) {
-				const body = await cRes.json();
-				connections = body.connections ?? [];
-				providers = body.providers ?? [];
-				const first = providers[0];
-				if (first && !providers.find((p) => p.provider === form.provider)) {
-					form.provider = first.provider;
-				}
+			// A failed read is not "no connections" / "not connected".
+			const body = await (await ensureOk(cRes)).json();
+			connections = body.connections ?? [];
+			providers = body.providers ?? [];
+			const first = providers[0];
+			if (first && !providers.find((p) => p.provider === form.provider)) {
+				form.provider = first.provider;
 			}
-			if (aRes.ok) {
-				const accts = (await aRes.json()).accounts ?? [];
-				connectedIds = new Set(
-					accts.map((a: { connection_id: string | null }) => a.connection_id).filter(Boolean)
-				);
-			}
+			const accts = (await (await ensureOk(aRes)).json()).accounts ?? [];
+			connectedIds = new Set(
+				accts.map((a: { connection_id: string | null }) => a.connection_id).filter(Boolean)
+			);
+			// Webhook setup is optional help: without the list it just stays hidden.
 			if (wRes.ok) {
 				webhookEndpoints = (await wRes.json()).endpoints ?? [];
 			}
-		} catch {
-			/* ignore */
+			failure = null;
+			loaded = true;
+		} catch (e) {
+			failure = loadFailure(e);
 		}
 	}
 
@@ -153,12 +158,12 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(form)
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			showAdd = false;
 			form = { provider: form.provider, label: '', client_id: '', client_secret: '', worker: '' };
 			await load();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = false;
 		}
@@ -178,11 +183,11 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(editForm)
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			editing = null;
 			await load();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = false;
 		}
@@ -195,11 +200,12 @@
 			)
 		)
 			return;
+		error = null;
 		try {
-			await fetch(`/api/connections/${id}`, { method: 'DELETE' });
+			await ensureOk(await fetch(`/api/connections/${id}`, { method: 'DELETE' }));
 			await load();
-		} catch {
-			/* ignore */
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		}
 	}
 
@@ -353,7 +359,9 @@
 		</div>
 	{/if}
 
-	{#if connections.length === 0 && !showAdd}
+	{#if failure}
+		<LoadError {failure} />
+	{:else if loaded && connections.length === 0 && !showAdd}
 		<p class="text-sm text-zinc-500">No connections yet. Add one to import your activities.</p>
 	{/if}
 

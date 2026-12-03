@@ -6,6 +6,7 @@
 		loginWithPasskey,
 		supported as passkeysSupported
 	} from '#lib/webauthn.js';
+	import LoadError from '#lib/components/LoadError.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -222,6 +223,8 @@
 				Start over
 			</a>
 		</section>
+	{:else if data.failure}
+		<LoadError failure={data.failure} />
 	{:else}
 		{#if data.oidcClients.length > 0}
 			<section class="space-y-2">

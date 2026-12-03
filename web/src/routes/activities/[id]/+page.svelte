@@ -18,6 +18,9 @@
 	import KudosComments from '#lib/components/KudosComments.svelte';
 	import GearPrompt from '#lib/components/GearPrompt.svelte';
 	import ActivityNav from '#lib/components/ActivityNav.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import { onMount } from 'svelte';
 	import { goto, refreshAll } from '$app/navigation';
 	import { buildSeries } from './streamSeries';
@@ -30,6 +33,16 @@
 	let stream = $derived(data.stream);
 	let streamStatus = $derived(data.streamStatus);
 	let bestEfforts = $derived(data.bestEfforts);
+	let bestEffortsFailure = $derived(data.bestEffortsFailure);
+
+	// For the optional subsystems (segments, streams, photos) a 404 means the
+	// instance doesn't run them: nothing to show. Any other failure throws, so
+	// it isn't mistaken for "none".
+	async function optionalJSON<T>(url: string): Promise<T | null> {
+		const res = await fetch(url);
+		if (res.status === 404) return null;
+		return (await ensureOk(res)).json() as Promise<T>;
+	}
 
 	type SegEffort = {
 		segment_id: string;
@@ -60,27 +73,41 @@
 
 	type Attachment = { id: string; url: string; caption: string; content_type: string };
 	let attachments = $state<Attachment[]>([]);
+	let attachmentsFailure = $state<LoadFailure | null>(null);
 	let uploadingPhoto = $state(false);
+	let photoError = $state<string | null>(null);
 	let photoInput = $state<HTMLInputElement | null>(null);
 
 	async function loadAttachments() {
 		try {
-			const res = await fetch(`/api/activities/${a.id}/attachments`);
-			if (res.ok) attachments = (await res.json()).attachments ?? [];
-		} catch {
-			/* ignore */
+			const b = await optionalJSON<{ attachments?: Attachment[] }>(
+				`/api/activities/${a.id}/attachments`
+			);
+			attachments = b?.attachments ?? [];
+			attachmentsFailure = null;
+		} catch (e) {
+			attachmentsFailure = loadFailure(e);
 		}
 	}
 
 	async function uploadPhotos(files: FileList | null) {
 		if (!files || files.length === 0) return;
 		uploadingPhoto = true;
+		photoError = null;
 		try {
 			for (const file of Array.from(files)) {
 				const fd = new FormData();
 				fd.append('file', file);
-				await fetch(`/api/activities/${a.id}/attachments`, { method: 'POST', body: fd });
+				try {
+					await ensureOk(
+						await fetch(`/api/activities/${a.id}/attachments`, { method: 'POST', body: fd })
+					);
+				} catch (e) {
+					photoError = `${file.name}: ${failureText(loadFailure(e))}`;
+					break;
+				}
 			}
+			// Also after a failure: earlier files may have made it.
 			await loadAttachments();
 		} finally {
 			uploadingPhoto = false;
@@ -88,28 +115,40 @@
 	}
 
 	async function deleteAttachment(id: string) {
-		const res = await fetch(`/api/activities/${a.id}/attachments/${id}`, { method: 'DELETE' });
-		if (res.ok) attachments = attachments.filter((x) => x.id !== id);
+		photoError = null;
+		try {
+			await ensureOk(
+				await fetch(`/api/activities/${a.id}/attachments/${id}`, { method: 'DELETE' })
+			);
+			attachments = attachments.filter((x) => x.id !== id);
+		} catch (e) {
+			photoError = failureText(loadFailure(e));
+		}
 	}
+
+	let segmentsFailure = $state<LoadFailure | null>(null);
+	let zonesFailure = $state<LoadFailure | null>(null);
+	let lapsFailure = $state<LoadFailure | null>(null);
 
 	onMount(async () => {
 		try {
-			const res = await fetch(`/api/activities/${a.id}/segment-efforts`);
-			if (res.ok) segmentEfforts = (await res.json()).efforts ?? [];
-		} catch {
-			/* ignore */
+			const b = await optionalJSON<{ efforts?: SegEffort[] }>(
+				`/api/activities/${a.id}/segment-efforts`
+			);
+			segmentEfforts = b?.efforts ?? [];
+		} catch (e) {
+			segmentsFailure = loadFailure(e);
 		}
 		try {
-			const res = await fetch(`/api/activities/${a.id}/zones`);
-			if (res.ok) zones = await res.json();
-		} catch {
-			/* ignore */
+			zones = await optionalJSON<Zones>(`/api/activities/${a.id}/zones`);
+		} catch (e) {
+			zonesFailure = loadFailure(e);
 		}
 		try {
-			const res = await fetch(`/api/activities/${a.id}/laps`);
-			if (res.ok) laps = (await res.json()).laps ?? [];
-		} catch {
-			/* ignore */
+			const b = await optionalJSON<{ laps?: Lap[] }>(`/api/activities/${a.id}/laps`);
+			laps = b?.laps ?? [];
+		} catch (e) {
+			lapsFailure = loadFailure(e);
 		}
 		await loadAttachments();
 	});
@@ -199,7 +238,7 @@
 			}
 			await refreshAll();
 		} catch (e) {
-			sourceError = (e as Error).message;
+			sourceError = failureText(loadFailure(e));
 		} finally {
 			detaching = null;
 		}
@@ -420,6 +459,13 @@
 				onchange={(e) => uploadPhotos(e.currentTarget.files)}
 			/>
 		</div>
+		{#if photoError}
+			<div
+				class="mb-2 rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-300"
+			>
+				{photoError}
+			</div>
+		{/if}
 		{#if attachments.length > 0}
 			<div class="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
 				{#each attachments as att (att.id)}
@@ -442,6 +488,8 @@
 					</div>
 				{/each}
 			</div>
+		{:else if attachmentsFailure}
+			<LoadError failure={attachmentsFailure} inline />
 		{:else}
 			<p class="text-sm text-zinc-600">No photos yet.</p>
 		{/if}
@@ -497,7 +545,12 @@
 		{/if}
 	{/if}
 
-	{#if bestEfforts.length > 0}
+	{#if bestEffortsFailure}
+		<section>
+			<h2 class="mb-3 text-sm font-medium uppercase tracking-wide text-zinc-400">Best Efforts</h2>
+			<LoadError failure={bestEffortsFailure} inline />
+		</section>
+	{:else if bestEfforts.length > 0}
 		<section>
 			<h2 class="mb-3 text-sm font-medium uppercase tracking-wide text-zinc-400">Best Efforts</h2>
 			<div class="overflow-hidden rounded-lg border border-zinc-800">
@@ -527,7 +580,12 @@
 		</section>
 	{/if}
 
-	{#if laps.length > 1}
+	{#if lapsFailure}
+		<section>
+			<h2 class="mb-3 text-sm font-medium text-zinc-300">Laps</h2>
+			<LoadError failure={lapsFailure} inline />
+		</section>
+	{:else if laps.length > 1}
 		<section>
 			<h2 class="mb-3 text-sm font-medium text-zinc-300">
 				Laps <span class="text-zinc-600">({laps.length})</span>
@@ -600,7 +658,12 @@
 		</section>
 	{/if}
 
-	{#if hasZones}
+	{#if zonesFailure}
+		<section>
+			<h2 class="mb-3 text-sm font-medium text-zinc-300">Training zones</h2>
+			<LoadError failure={zonesFailure} inline />
+		</section>
+	{:else if hasZones}
 		<section>
 			<h2 class="mb-3 text-sm font-medium text-zinc-300">Training zones</h2>
 			<div class="grid gap-4 lg:grid-cols-2">
@@ -667,7 +730,12 @@
 		</section>
 	{/if}
 
-	{#if segmentEfforts.length > 0}
+	{#if segmentsFailure}
+		<section>
+			<h2 class="mb-3 text-sm font-medium uppercase tracking-wide text-zinc-400">Segments</h2>
+			<LoadError failure={segmentsFailure} inline />
+		</section>
+	{:else if segmentEfforts.length > 0}
 		<section>
 			<h2 class="mb-3 text-sm font-medium uppercase tracking-wide text-zinc-400">
 				Segments <span class="text-zinc-600">({segmentEfforts.length})</span>

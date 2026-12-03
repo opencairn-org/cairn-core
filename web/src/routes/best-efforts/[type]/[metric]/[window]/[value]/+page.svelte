@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDateOnly } from '#lib/format.js';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { fetchJSON } from '#lib/http.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -22,7 +25,7 @@
 	};
 
 	let payload = $state<Payload | null>(null);
-	let loadError = $state<string | null>(null);
+	let loadError = $state<LoadFailure | null>(null);
 
 	onMount(async () => {
 		try {
@@ -32,11 +35,9 @@
 				window_kind: data.window,
 				window_value: String(data.value)
 			});
-			const res = await fetch(`/api/best-efforts/history?${params}`);
-			if (!res.ok) throw new Error((await res.text()).trim());
-			payload = await res.json();
+			payload = await fetchJSON<Payload>(`/api/best-efforts/history?${params}`);
 		} catch (e) {
-			loadError = (e as Error).message;
+			loadError = loadFailure(e);
 		}
 	});
 
@@ -121,9 +122,7 @@
 	</header>
 
 	{#if loadError}
-		<div class="rounded-lg border border-red-900/50 bg-red-950/30 p-4 text-sm text-red-300">
-			{loadError}
-		</div>
+		<LoadError failure={loadError} />
 	{:else if payload && payload.count > 0}
 		<dl class="grid grid-cols-2 gap-4 sm:grid-cols-3">
 			<div class="rounded-lg border border-zinc-800 bg-zinc-900/40 p-4">

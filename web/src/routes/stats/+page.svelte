@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 	import { formatDistance, formatDuration, formatElevation } from '#lib/format.js';
+	import type { Facet } from '#lib/activity-filter.svelte.js';
 
-	type Facet = { value: string; count: number };
 	type Year = {
 		year: number;
 		count: number;
@@ -28,14 +30,18 @@
 	};
 
 	let s = $state<Stats | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 	let loading = $state(true);
 
+	// The empty state is only for an answer that says "no activities"; a
+	// failed request must never look like lost data.
 	onMount(async () => {
 		try {
 			const res = await fetch('/api/stats');
-			if (res.ok) s = await res.json();
-		} catch {
-			/* ignore */
+			if (!res.ok) throw new Error((await res.text()).trim() || `HTTP ${res.status}`);
+			s = await res.json();
+		} catch (e) {
+			failure = loadFailure(e);
 		}
 		loading = false;
 	});
@@ -59,6 +65,8 @@
 
 	{#if loading}
 		<div class="text-sm text-zinc-500">Loading…</div>
+	{:else if failure}
+		<LoadError {failure} />
 	{:else if !s || s.totals.count === 0}
 		<div
 			class="rounded-lg border border-zinc-800 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400"

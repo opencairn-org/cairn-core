@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDate } from '#lib/format.js';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
+	import LoadError from '#lib/components/LoadError.svelte';
 
 	type Invite = {
 		id: string;
@@ -20,13 +23,15 @@
 	let creating = $state(false);
 	let error = $state<string | null>(null);
 	let newInvite = $state<{ code: string; signup_url: string } | null>(null);
+	// A failed list must not read as "no invites".
+	let failure = $state<LoadFailure | null>(null);
 
 	async function load() {
 		try {
-			const res = await fetch('/api/admin/invites');
-			if (res.ok) invites = (await res.json()).invites ?? [];
-		} catch {
-			/* ignore */
+			invites = (await fetchJSON<{ invites?: Invite[] }>('/api/admin/invites')).invites ?? [];
+			failure = null;
+		} catch (e) {
+			failure = loadFailure(e);
 		}
 	}
 	onMount(load);
@@ -41,25 +46,27 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ role, email: email.trim(), expires_in_days: expiresDays })
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			const body = await res.json();
 			newInvite = { code: body.code, signup_url: body.signup_url };
 			email = '';
 			await load();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			creating = false;
 		}
 	}
 
 	async function revoke(id: string) {
+		error = null;
 		try {
-			await fetch(`/api/admin/invites/${id}/revoke`, { method: 'POST' });
-			await load();
-		} catch {
-			/* ignore */
+			await ensureOk(await fetch(`/api/admin/invites/${id}/revoke`, { method: 'POST' }));
+		} catch (e) {
+			error = failureText(loadFailure(e));
+			return;
 		}
+		await load();
 	}
 
 	const statusColor: Record<string, string> = {
@@ -152,7 +159,9 @@
 		{/if}
 
 		<!-- List -->
-		{#if invites.length > 0}
+		{#if failure}
+			<LoadError {failure} inline />
+		{:else if invites.length > 0}
 			<ul class="divide-y divide-zinc-800 rounded border border-zinc-800">
 				{#each invites as i (i.id)}
 					<li class="flex items-center justify-between gap-4 px-3 py-2 text-xs max-md:flex-wrap">

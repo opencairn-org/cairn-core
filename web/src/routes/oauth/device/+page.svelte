@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { failureText, loadFailure } from '#lib/backend.svelte.js';
 
 	// RFC 8628 verification page: the person types (or arrives with) the code
 	// another device shows, sees who asks for what, and approves or denies.
@@ -32,13 +33,16 @@
 				return;
 			}
 			if (!res.ok) {
-				error = (await res.text()) || 'No device is waiting for this code.';
+				// Through failureText: a 502 during an outage is not "no device waiting".
+				error = failureText(
+					loadFailure(new Error((await res.text()) || 'No device is waiting for this code.'))
+				);
 				info = null;
 				return;
 			}
 			info = (await res.json()) as Info;
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = false;
 		}
@@ -55,12 +59,14 @@
 				body: JSON.stringify({ user_code: code, approve })
 			});
 			if (!res.ok) {
-				error = (await res.text()) || 'Could not record the decision.';
+				error = failureText(
+					loadFailure(new Error((await res.text()) || 'Could not record the decision.'))
+				);
 				return;
 			}
 			done = approve ? 'approved' : 'denied';
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = false;
 		}

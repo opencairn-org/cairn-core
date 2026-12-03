@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { fetchJSON } from '#lib/http.js';
 
 	type Analysis = {
 		dates: string[];
@@ -15,14 +18,16 @@
 	let days = $state(180);
 	let a = $state<Analysis | null>(null);
 	let loading = $state(true);
+	let failure = $state<LoadFailure | null>(null);
 
 	async function load() {
 		loading = true;
 		try {
-			const res = await fetch(`/api/analysis?days=${days}`);
-			if (res.ok) a = await res.json();
-		} catch {
-			/* ignore */
+			a = await fetchJSON<Analysis>(`/api/analysis?days=${days}`);
+			failure = null;
+		} catch (e) {
+			// Shown in place of the chart: the previous range's data would be mislabelled.
+			failure = loadFailure(e);
 		}
 		loading = false;
 	}
@@ -159,6 +164,8 @@
 		<div class="rounded-xl border border-zinc-800 bg-zinc-900/40 p-4">
 			{#if loading}
 				<div class="flex h-[280px] items-center justify-center text-sm text-zinc-500">Loading…</div>
+			{:else if failure}
+				<LoadError {failure} />
 			{:else if !a || a.dates.length === 0}
 				<div class="flex h-[280px] items-center justify-center text-sm text-zinc-500">
 					No training-load data yet. Import some activities first.

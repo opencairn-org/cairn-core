@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import { formatDistance, formatDuration, formatRelativeDate } from '#lib/format.js';
 
 	let { data } = $props();
@@ -30,10 +33,13 @@
 
 	let profile = $state<Profile | null>(null);
 	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
+	let actionError = $state<string | null>(null);
 	let busy = $state(false);
 
 	async function load() {
 		error = null;
+		failure = null;
 		try {
 			const res = await fetch(`/api/profiles/${data.username}`);
 			if (res.status === 403) {
@@ -44,26 +50,28 @@
 				error = 'Athlete not found.';
 				return;
 			}
-			if (!res.ok) throw new Error((await res.text()).trim());
-			profile = await res.json();
+			profile = await (await ensureOk(res)).json();
 		} catch (e) {
-			error = (e as Error).message;
+			// Not an answer about the athlete: never "not found" / "private".
+			failure = loadFailure(e);
 		}
 	}
 
 	async function toggleFollow() {
 		if (!profile) return;
 		busy = true;
+		actionError = null;
 		try {
 			const method = profile.is_following ? 'DELETE' : 'POST';
 			const res = await fetch(`/api/users/${profile.user.id}/follow`, {
 				method,
 				headers: { 'Content-Type': 'application/json' }
 			});
-			if (res.ok) {
-				profile.is_following = !profile.is_following;
-				profile.followers_count += profile.is_following ? 1 : -1;
-			}
+			await ensureOk(res);
+			profile.is_following = !profile.is_following;
+			profile.followers_count += profile.is_following ? 1 : -1;
+		} catch (e) {
+			actionError = failureText(loadFailure(e));
 		} finally {
 			busy = false;
 		}
@@ -78,24 +86,38 @@
 			)
 		)
 			return;
-		const res = await fetch(`/api/users/${profile.user.id}/block`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' }
-		});
-		if (res.ok) {
+		actionError = null;
+		try {
+			await ensureOk(
+				await fetch(`/api/users/${profile.user.id}/block`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' }
+				})
+			);
 			blocked = true;
 			profile.is_following = false;
+		} catch (e) {
+			actionError = failureText(loadFailure(e));
 		}
 	}
 	async function reportUser() {
 		if (!profile) return;
 		const reason = prompt('Why are you reporting this athlete?') ?? '';
 		if (!reason.trim()) return;
-		await fetch('/api/reports', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ target_kind: 'user', target_id: profile.user.id, reason })
-		});
+		actionError = null;
+		try {
+			await ensureOk(
+				await fetch('/api/reports', {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ target_kind: 'user', target_id: profile.user.id, reason })
+				})
+			);
+		} catch (e) {
+			// Never claim a report was submitted when it wasn't.
+			actionError = failureText(loadFailure(e));
+			return;
+		}
 		alert('Report submitted. Thanks — an admin will review it.');
 	}
 
@@ -105,7 +127,9 @@
 <svelte:head><title>{data.username} · Cairn</title></svelte:head>
 
 <div class="mx-auto max-w-2xl px-4 py-6">
-	{#if error}
+	{#if failure}
+		<LoadError {failure} />
+	{:else if error}
 		<div class="rounded-lg border border-dashed p-8 text-center text-sm text-zinc-400">{error}</div>
 	{:else if profile}
 		<header class="mb-6 flex items-center gap-4 max-md:flex-wrap">
@@ -163,6 +187,9 @@
 				</a>
 			{/if}
 		</header>
+		{#if actionError}
+			<p class="-mt-4 mb-6 text-right text-xs text-red-400">{actionError}</p>
+		{/if}
 
 		<h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-zinc-400">
 			Recent activities

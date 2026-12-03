@@ -1,11 +1,11 @@
 <script lang="ts">
 	import '../app.css';
-	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
 	import { setPrefs } from '#lib/prefs.svelte.js';
 	import { formatDate } from '#lib/format.js';
 	import LoadingBar from '#lib/components/LoadingBar.svelte';
+	import { backend } from '#lib/backend.svelte.js';
 
 	let { children, data } = $props();
 
@@ -40,14 +40,17 @@
 		mobileNavOpen = false;
 	});
 
+	// Refetched after an outage (generation bumps), like the pages below.
 	let build = $state<{ version: string; commit: string; build_time: string } | null>(null);
-	onMount(async () => {
-		try {
-			const res = await fetch('/api/version');
-			if (res.ok) build = await res.json();
-		} catch {
-			/* ignore */
-		}
+	$effect(() => {
+		void backend.generation;
+		fetch('/api/version')
+			.then(async (res) => {
+				if (res.ok) build = await res.json();
+			})
+			.catch(() => {
+				/* ignore */
+			});
 	});
 	const buildLabel = $derived(
 		build
@@ -403,7 +406,10 @@
 		{/if}
 
 		<main class="mx-auto w-full max-w-6xl flex-1 px-6 py-8 max-md:px-4 max-md:py-5">
-			{@render children()}
+			<!-- Remounted once the backend is back, so onMount fetches run again. -->
+			{#key backend.generation}
+				{@render children()}
+			{/key}
 		</main>
 		<footer
 			class="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 px-6 py-4 text-xs text-zinc-500"

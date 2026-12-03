@@ -13,6 +13,8 @@
 // (await A; await B — or headers, then body) within IDLE_GRACE_MS count as
 // one load rather than restarting the delay.
 
+import { isSameOrigin } from '#lib/origin.js';
+
 export const SHOW_DELAY_MS = 300;
 export const IDLE_GRACE_MS = 150;
 export const MIN_VISIBLE_MS = 500;
@@ -100,15 +102,6 @@ function holdWhileReading(res: Response, indicator: LoadingIndicator) {
 		const read = r[name];
 		if (typeof read !== 'function') continue;
 		r[name] = () => read.call(res).finally(indicator.begin());
-	}
-}
-
-function isSameOrigin(input: RequestInfo | URL, origin: string): boolean {
-	const href = typeof input === 'string' ? input : 'href' in input ? input.href : input.url;
-	try {
-		return new URL(href, origin).origin === origin;
-	} catch {
-		return false;
 	}
 }
 

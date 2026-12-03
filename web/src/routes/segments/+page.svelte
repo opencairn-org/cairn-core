@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import { formatDistance, formatDuration, formatRelativeDate } from '#lib/format.js';
 
 	type Stats = {
@@ -31,19 +34,19 @@
 	let offset = $state(0);
 	let hasMore = $state(false);
 	let loading = $state(false);
-	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 	let typeFilter = $state('');
 
 	async function load(reset: boolean) {
 		loading = true;
-		error = null;
+		failure = null;
 		try {
 			const off = reset ? 0 : offset;
 			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local query builder
 			const params = new URLSearchParams({ limit: '50', offset: String(off) });
 			if (typeFilter) params.set('type', typeFilter);
 			const res = await fetch(`/api/segments?${params}`);
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			const body = await res.json();
 			if (off === 0) {
 				stats = body.stats;
@@ -54,7 +57,7 @@
 			hasMore = body.has_more;
 			offset = off + (body.segments?.length ?? 0);
 		} catch (e) {
-			error = (e as Error).message;
+			failure = loadFailure(e);
 		} finally {
 			loading = false;
 		}
@@ -78,11 +81,7 @@
 		</p>
 	</header>
 
-	{#if error}
-		<div class="rounded-lg border border-red-900/50 bg-red-950/30 p-4 text-sm text-red-300">
-			{error}
-		</div>
-	{/if}
+	{#if failure}<LoadError {failure} />{/if}
 
 	{#if stats}
 		<dl class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
@@ -183,7 +182,7 @@
 					</button>
 				</div>
 			{/if}
-		{:else if !loading}
+		{:else if !loading && !failure}
 			<div
 				class="rounded-lg border border-dashed border-zinc-700 bg-zinc-900/30 p-8 text-center text-sm text-zinc-400"
 			>

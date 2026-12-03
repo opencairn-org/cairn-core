@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { refreshAll, goto } from '$app/navigation';
+	import { failureText, loadFailure } from '#lib/backend.svelte.js';
 
 	let code = $state(page.url.searchParams.get('code') ?? '');
 	let username = $state('');
@@ -33,7 +34,7 @@
 			await refreshAll();
 			await goto('/');
 		} catch (err) {
-			error = (err as Error).message;
+			error = failureText(loadFailure(err));
 		} finally {
 			busy = false;
 		}

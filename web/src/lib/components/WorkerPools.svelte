@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { fetchJSON } from '#lib/http.js';
 
 	// The worker pool registry: a pool name is bound to one package for good.
 	// Retiring hides it from routing and pickers; the same package coming
@@ -16,13 +19,17 @@
 	let pools = $state<Pool[]>([]);
 	let error = $state<string | null>(null);
 	let busy = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
+	let loaded = $state(false);
 
+	// "No pools registered" only after an answer that says so.
 	async function load() {
 		try {
-			const res = await fetch('/api/admin/worker-pools');
-			if (res.ok) pools = (await res.json()).pools ?? [];
-		} catch {
-			/* ignore */
+			pools = (await fetchJSON<{ pools?: Pool[] }>('/api/admin/worker-pools')).pools ?? [];
+			failure = null;
+			loaded = true;
+		} catch (e) {
+			failure = loadFailure(e);
 		}
 	}
 	onMount(load);
@@ -40,8 +47,11 @@
 			const res = await fetch(`/api/admin/worker-pools/${p.provider}/${p.name}/retire`, {
 				method: 'POST'
 			});
-			if (!res.ok) error = (await res.text()).trim() || res.statusText;
+			if (!res.ok)
+				error = failureText(loadFailure(new Error((await res.text()).trim() || res.statusText)));
 			await load();
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = null;
 		}
@@ -56,8 +66,9 @@
 		assigned to a pool; a different implementation needs a new name.
 	</p>
 	{#if error}<p class="mt-2 text-xs text-red-400">{error}</p>{/if}
+	{#if failure}<div class="mt-3"><LoadError {failure} inline /></div>{/if}
 	{#if pools.length === 0}
-		<p class="mt-3 text-xs text-zinc-600">No pools registered yet.</p>
+		{#if loaded && !failure}<p class="mt-3 text-xs text-zinc-600">No pools registered yet.</p>{/if}
 	{:else}
 		<ul class="mt-3 divide-y divide-zinc-800 rounded border border-zinc-800 text-xs">
 			{#each pools as p (`${p.provider}/${p.name}`)}

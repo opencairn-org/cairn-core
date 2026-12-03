@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { fetchJSON } from '#lib/http.js';
 
 	// The provider registry: what each worker package declared about
 	// connecting its provider, bound to the first package that published it.
@@ -17,13 +20,18 @@
 	let providers = $state<Provider[]>([]);
 	let error = $state<string | null>(null);
 	let busy = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
+	let loaded = $state(false);
 
+	// "No provider declared" only after an answer that says so.
 	async function load() {
 		try {
-			const res = await fetch('/api/admin/providers');
-			if (res.ok) providers = (await res.json()).providers ?? [];
-		} catch {
-			/* ignore */
+			providers =
+				(await fetchJSON<{ providers?: Provider[] }>('/api/admin/providers')).providers ?? [];
+			failure = null;
+			loaded = true;
+		} catch (e) {
+			failure = loadFailure(e);
 		}
 	}
 	onMount(load);
@@ -39,8 +47,11 @@
 		error = null;
 		try {
 			const res = await fetch(`/api/admin/providers/${p.provider}`, { method: 'DELETE' });
-			if (!res.ok) error = (await res.text()).trim() || res.statusText;
+			if (!res.ok)
+				error = failureText(loadFailure(new Error((await res.text()).trim() || res.statusText)));
 			await load();
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = null;
 		}
@@ -55,8 +66,9 @@
 		first. Unbind a provider to let a different package take it over.
 	</p>
 	{#if error}<p class="mt-2 text-xs text-red-400">{error}</p>{/if}
+	{#if failure}<div class="mt-3"><LoadError {failure} inline /></div>{/if}
 	{#if providers.length === 0}
-		<p class="mt-3 text-xs text-zinc-600">No provider declared yet.</p>
+		{#if loaded && !failure}<p class="mt-3 text-xs text-zinc-600">No provider declared yet.</p>{/if}
 	{:else}
 		<ul class="mt-3 divide-y divide-zinc-800 rounded border border-zinc-800 text-xs">
 			{#each providers as p (p.provider)}

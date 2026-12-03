@@ -2,6 +2,10 @@
 	import { onMount } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { fetchJSON } from '#lib/http.js';
+	import type { Facet } from '#lib/activity-filter.svelte.js';
 	import {
 		formatDistance,
 		formatDuration,
@@ -11,7 +15,6 @@
 
 	let { data } = $props();
 
-	type Facet = { value: string; count: number };
 	type Recent = {
 		id: string;
 		title: string;
@@ -31,6 +34,7 @@
 	};
 
 	let ov = $state<Overview | null>(null);
+	let ovFailure = $state<LoadFailure | null>(null);
 
 	// Deep-link a week's stat block into the activities view filtered to that
 	// week. UTC, Monday-start, half-open [from, to) — mirrors the server's
@@ -65,20 +69,23 @@
 		owner?: { display_name?: string; username?: string; remote?: boolean; actor?: string };
 	};
 	let feed = $state<FeedItem[]>([]);
+	let feedLoaded = $state(false);
+	let feedFailure = $state<LoadFailure | null>(null);
 
+	// "No activities" / "Nothing in your feed" only for a successful answer;
+	// a failed read shows its failure instead.
 	onMount(async () => {
 		if (!data.user) return;
 		try {
-			const res = await fetch('/api/overview');
-			if (res.ok) ov = await res.json();
-		} catch {
-			/* ignore */
+			ov = await fetchJSON<Overview>('/api/overview');
+		} catch (e) {
+			ovFailure = loadFailure(e);
 		}
 		try {
-			const fr = await fetch('/api/feed/home');
-			if (fr.ok) feed = (await fr.json()).activities ?? [];
-		} catch {
-			/* ignore */
+			feed = (await fetchJSON<{ activities?: FeedItem[] }>('/api/feed/home')).activities ?? [];
+			feedLoaded = true;
+		} catch (e) {
+			feedFailure = loadFailure(e);
 		}
 	});
 
@@ -156,7 +163,9 @@
 						→
 					</span>
 				</a>
-				{#if w && w.count > 0}
+				{#if ovFailure}
+					<LoadError failure={ovFailure} inline />
+				{:else if w && w.count > 0}
 					<dl class="grid grid-cols-2 gap-3">
 						<div>
 							<dt class="text-xs text-zinc-500">Activities</dt>
@@ -181,7 +190,7 @@
 							</dd>
 						</div>
 					</dl>
-				{:else}
+				{:else if ov}
 					<p class="text-sm text-zinc-500">No activities.</p>
 				{/if}
 			</section>
@@ -359,7 +368,9 @@
 					>
 						No activities match the selected filters.
 					</div>
-				{:else}
+				{:else if feedFailure}
+					<LoadError failure={feedFailure} />
+				{:else if feedLoaded}
 					<div
 						class="rounded-lg border border-zinc-800 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400"
 					>

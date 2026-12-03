@@ -7,6 +7,9 @@
 	import 'maplibre-gl/dist/maplibre-gl.css';
 	import { basemapStyle, basemapVariants, type BasemapVariant } from '#lib/basemap.js';
 	import ActivityFilterBar from '#lib/components/ActivityFilterBar.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import { ActivityFilter, type ActivityFacets } from '#lib/activity-filter.svelte.js';
 
 	// Every GPS track the filter matches, drawn as translucent lines so the
@@ -23,7 +26,7 @@
 	const filter = new ActivityFilter(page.url.searchParams);
 	let data = $state<Heatmap | null>(null);
 	let loading = $state(false);
-	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 
 	// View settings (basemap, track color) are per-browser conveniences kept in
 	// localStorage; blocked storage just means the defaults.
@@ -129,17 +132,17 @@
 		const ctrl = new AbortController();
 		abort = ctrl;
 		loading = true;
-		error = null;
+		failure = null;
 		try {
 			const res = await fetch(`/api/activities/heatmap?${filter.params().toString()}`, {
 				signal: ctrl.signal
 			});
-			if (!res.ok) throw new Error(await res.text());
+			await ensureOk(res);
 			if (s !== seq) return;
 			data = (await res.json()) as Heatmap;
 			applyData();
 		} catch (e) {
-			if ((e as Error).name !== 'AbortError') error = (e as Error).message || 'failed to load';
+			if ((e as Error).name !== 'AbortError' && s === seq) failure = loadFailure(e);
 		} finally {
 			if (s === seq) loading = false;
 		}
@@ -302,11 +305,7 @@
 
 	<ActivityFilterBar {filter} facets={data?.facets ?? null} showSort={false} />
 
-	{#if error}
-		<div class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-xs text-red-300">
-			{error}
-		</div>
-	{/if}
+	{#if failure}<LoadError {failure} />{/if}
 
 	<div class="relative">
 		<div
@@ -319,7 +318,7 @@
 			>
 				Loading tracks…
 			</div>
-		{:else if data && data.with_track === 0}
+		{:else if !failure && data && data.with_track === 0}
 			<div class="pointer-events-none absolute inset-0 flex items-center justify-center">
 				<p class="rounded bg-zinc-900/80 px-4 py-2 text-sm text-zinc-400">
 					{filter.active ? 'No GPS tracks match this filter.' : 'No GPS tracks yet.'}

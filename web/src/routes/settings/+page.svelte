@@ -9,6 +9,9 @@
 	import WebhookManager from '#lib/components/WebhookManager.svelte';
 	import PrivacySharingSettings from '#lib/components/PrivacySharingSettings.svelte';
 	import MergePolicyEditor from '#lib/components/MergePolicyEditor.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
 	import { prefs, setPrefs } from '#lib/prefs.svelte.js';
 	import { formatDate, formatDistance, formatElevation } from '#lib/format.js';
 	import { connectClients } from '#lib/connect.js';
@@ -27,9 +30,12 @@
 	type NotifPref = { event_type: number; key: string; label: string; email_enabled: boolean };
 	let notifPrefs = $state<NotifPref[]>([]);
 	let emailChannelAvailable = $state(false);
+	let notifFailure = $state<LoadFailure | null>(null);
+	let notifError = $state<string | null>(null);
 	// Activity quota usage (only surfaced when a limit applies).
 	let quota = $state<{ used: number; limit: number; unlimited: boolean } | null>(null);
 	onMount(async () => {
+		// Best-effort: the row only appears under a limit, so its absence claims nothing.
 		try {
 			const q = await fetch('/api/quota');
 			if (q.ok) {
@@ -40,27 +46,29 @@
 			/* ignore */
 		}
 		try {
-			const res = await fetch('/api/notifications/preferences');
-			if (res.ok) {
-				const body = await res.json();
-				notifPrefs = body.preferences ?? [];
-				emailChannelAvailable = !!body.email_enabled;
-			}
-		} catch {
-			/* ignore */
+			const body = await fetchJSON<{ preferences?: NotifPref[]; email_enabled?: boolean }>(
+				'/api/notifications/preferences'
+			);
+			notifPrefs = body.preferences ?? [];
+			emailChannelAvailable = !!body.email_enabled;
+		} catch (e) {
+			notifFailure = loadFailure(e);
 		}
 	});
 	async function toggleNotif(p: NotifPref) {
 		const next = !p.email_enabled;
 		p.email_enabled = next; // optimistic
+		notifError = null;
 		try {
-			await fetch('/api/notifications/preferences', {
+			const res = await fetch('/api/notifications/preferences', {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ event_type: p.event_type, channel: 'email', enabled: next })
 			});
-		} catch {
+			await ensureOk(res);
+		} catch (e) {
 			p.email_enabled = !next; // revert on error
+			notifError = failureText(loadFailure(e));
 		}
 	}
 
@@ -81,19 +89,19 @@
 	});
 	let quietLoaded = $state(false);
 	let quietSaved = $state(false);
+	// Without the stored hours the form would show (and save) defaults.
+	let quietFailure = $state<LoadFailure | null>(null);
+	let quietError = $state<string | null>(null);
 	const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 	onMount(async () => {
 		try {
-			const res = await fetch('/api/notifications/quiet-hours');
-			if (res.ok) {
-				quiet = await res.json();
-				// default the tz to the browser's on first setup
-				if (!quiet.enabled && quiet.tz === 'UTC') {
-					quiet.tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-				}
+			quiet = await fetchJSON<QuietHours>('/api/notifications/quiet-hours');
+			// default the tz to the browser's on first setup
+			if (!quiet.enabled && quiet.tz === 'UTC') {
+				quiet.tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 			}
-		} catch {
-			/* ignore */
+		} catch (e) {
+			quietFailure = loadFailure(e);
 		} finally {
 			quietLoaded = true;
 		}
@@ -113,18 +121,18 @@
 			: [...quiet.days_of_week, d].sort();
 	}
 	async function saveQuiet() {
+		quietError = null;
 		try {
 			const res = await fetch('/api/notifications/quiet-hours', {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(quiet)
 			});
-			if (res.ok) {
-				quietSaved = true;
-				setTimeout(() => (quietSaved = false), 1500);
-			}
-		} catch {
-			/* ignore */
+			await ensureOk(res);
+			quietSaved = true;
+			setTimeout(() => (quietSaved = false), 1500);
+		} catch (e) {
+			quietError = failureText(loadFailure(e));
 		}
 	}
 
@@ -142,7 +150,7 @@
 			emailMsg = res.ok ? `Sent to ${data.user.email}. Check your inbox.` : txt || res.statusText;
 		} catch (e) {
 			emailOk = false;
-			emailMsg = (e as Error).message;
+			emailMsg = failureText(loadFailure(e));
 		} finally {
 			testingEmail = false;
 		}
@@ -182,7 +190,7 @@
 			saved = true;
 			setTimeout(() => (saved = false), 1500);
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		}
 	}
 
@@ -229,7 +237,12 @@
 		{/if}
 	</section>
 
-	{#if notifPrefs.length > 0}
+	{#if notifFailure}
+		<section class="rounded-lg border border-zinc-800 bg-zinc-900/40 p-5">
+			<h2 class="mb-1 text-sm font-medium text-zinc-300">Notification emails</h2>
+			<LoadError failure={notifFailure} inline />
+		</section>
+	{:else if notifPrefs.length > 0}
 		<section class="rounded-lg border border-zinc-800 bg-zinc-900/40 p-5">
 			<h2 class="mb-1 text-sm font-medium text-zinc-300">Notification emails</h2>
 			<p class="mb-4 text-xs text-zinc-500">
@@ -239,6 +252,7 @@
 						(email isn't configured on this instance, so these won't send)
 					</span>{/if}.
 			</p>
+			{#if notifError}<p class="mb-3 text-xs text-red-400">{notifError}</p>{/if}
 			<ul class="divide-y divide-zinc-800 rounded border border-zinc-800">
 				{#each notifPrefs as p (p.event_type)}
 					<li class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm">
@@ -270,75 +284,80 @@
 			<div class="mb-1 flex items-center gap-3">
 				<h2 class="text-sm font-medium text-zinc-300">Quiet hours</h2>
 				{#if quietSaved}<span class="text-xs text-emerald-400">saved</span>{/if}
+				{#if quietError}<span class="text-xs text-red-400">{quietError}</span>{/if}
 			</div>
 			<p class="mb-4 text-xs text-zinc-500">
 				Hold back email &amp; webhook notifications during these hours. The in-app feed and urgent
 				alerts (connection broken, worker offline) always come through.
 			</p>
-			<label class="mb-4 flex items-center gap-2 text-sm text-zinc-300">
-				<input
-					type="checkbox"
-					bind:checked={quiet.enabled}
-					onchange={saveQuiet}
-					class="accent-accent-500"
-				/>
-				Enable quiet hours
-			</label>
-			{#if quiet.enabled}
-				<div class="flex flex-wrap items-end gap-4">
-					<div>
-						<span class="mb-1 block text-xs text-zinc-500">From</span>
-						<input
-							type="time"
-							value={minToHHMM(quiet.start_minute)}
-							onchange={(e) => {
-								quiet.start_minute = hhmmToMin((e.target as HTMLInputElement).value);
-								saveQuiet();
-							}}
-							class="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
-						/>
-					</div>
-					<div>
-						<span class="mb-1 block text-xs text-zinc-500">To</span>
-						<input
-							type="time"
-							value={minToHHMM(quiet.end_minute)}
-							onchange={(e) => {
-								quiet.end_minute = hhmmToMin((e.target as HTMLInputElement).value);
-								saveQuiet();
-							}}
-							class="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
-						/>
-					</div>
-					<div class="flex-1">
-						<span class="mb-1 block text-xs text-zinc-500">Timezone</span>
-						<input
-							bind:value={quiet.tz}
-							onchange={saveQuiet}
-							placeholder="Europe/Berlin"
-							class="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
-						/>
-					</div>
-				</div>
-				<div class="mt-3">
-					<span class="mb-1 block text-xs text-zinc-500">Days (none = every day)</span>
-					<div class="flex flex-wrap gap-1.5">
-						{#each dayNames as d, i (d)}
-							<button
-								type="button"
-								onclick={() => {
-									toggleDay(i);
+			{#if quietFailure}
+				<LoadError failure={quietFailure} inline />
+			{:else}
+				<label class="mb-4 flex items-center gap-2 text-sm text-zinc-300">
+					<input
+						type="checkbox"
+						bind:checked={quiet.enabled}
+						onchange={saveQuiet}
+						class="accent-accent-500"
+					/>
+					Enable quiet hours
+				</label>
+				{#if quiet.enabled}
+					<div class="flex flex-wrap items-end gap-4">
+						<div>
+							<span class="mb-1 block text-xs text-zinc-500">From</span>
+							<input
+								type="time"
+								value={minToHHMM(quiet.start_minute)}
+								onchange={(e) => {
+									quiet.start_minute = hhmmToMin((e.target as HTMLInputElement).value);
 									saveQuiet();
 								}}
-								class="rounded border px-2.5 py-1 text-xs {quiet.days_of_week.includes(i)
-									? 'border-accent-500 bg-accent-500/15 text-accent-200'
-									: 'border-zinc-700 text-zinc-400 hover:border-zinc-600'}"
-							>
-								{d}
-							</button>
-						{/each}
+								class="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
+							/>
+						</div>
+						<div>
+							<span class="mb-1 block text-xs text-zinc-500">To</span>
+							<input
+								type="time"
+								value={minToHHMM(quiet.end_minute)}
+								onchange={(e) => {
+									quiet.end_minute = hhmmToMin((e.target as HTMLInputElement).value);
+									saveQuiet();
+								}}
+								class="rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
+							/>
+						</div>
+						<div class="flex-1">
+							<span class="mb-1 block text-xs text-zinc-500">Timezone</span>
+							<input
+								bind:value={quiet.tz}
+								onchange={saveQuiet}
+								placeholder="Europe/Berlin"
+								class="w-full rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm focus:border-accent-400 focus:outline-none"
+							/>
+						</div>
 					</div>
-				</div>
+					<div class="mt-3">
+						<span class="mb-1 block text-xs text-zinc-500">Days (none = every day)</span>
+						<div class="flex flex-wrap gap-1.5">
+							{#each dayNames as d, i (d)}
+								<button
+									type="button"
+									onclick={() => {
+										toggleDay(i);
+										saveQuiet();
+									}}
+									class="rounded border px-2.5 py-1 text-xs {quiet.days_of_week.includes(i)
+										? 'border-accent-500 bg-accent-500/15 text-accent-200'
+										: 'border-zinc-700 text-zinc-400 hover:border-zinc-600'}"
+								>
+									{d}
+								</button>
+							{/each}
+						</div>
+					</div>
+				{/if}
 			{/if}
 		</section>
 	{/if}

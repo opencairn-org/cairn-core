@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { responseError } from '#lib/http.js';
 	import { formatDistance, formatDuration, formatRelativeDate } from '#lib/format.js';
 
 	let { data } = $props();
@@ -29,6 +32,8 @@
 	let activity = $state<Activity | null>(null);
 	let owner = $state<Card | null>(null);
 	let error = $state<string | null>(null);
+	// Any other failure: the link may be fine, so don't call it invalid.
+	let failure = $state<LoadFailure | null>(null);
 
 	async function load() {
 		try {
@@ -37,12 +42,12 @@
 				error = 'This link is invalid or has been revoked.';
 				return;
 			}
-			if (!res.ok) throw new Error((await res.text()).trim());
+			if (!res.ok) throw await responseError(res);
 			const body = await res.json();
 			activity = body.activity;
 			owner = body.owner;
 		} catch (e) {
-			error = (e as Error).message;
+			failure = loadFailure(e);
 		}
 	}
 
@@ -56,6 +61,8 @@
 <div class="mx-auto max-w-2xl px-4 py-6">
 	{#if error}
 		<div class="rounded-lg border border-dashed p-8 text-center text-sm text-zinc-400">{error}</div>
+	{:else if failure}
+		<LoadError {failure} />
 	{:else if activity}
 		<div class="mb-3 text-xs uppercase tracking-wide text-zinc-500">Shared activity</div>
 		<header class="mb-4 flex items-center gap-3">

@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { loadFailure } from '#lib/backend.svelte.js';
 import { connectClients } from '#lib/connect.js';
 import type { PageLoad } from './$types';
 
@@ -18,15 +19,17 @@ export const load: PageLoad = async ({ fetch, url, parent }) => {
 			oidcClients: res.oidcClients.map((c) => ({
 				id: c.id,
 				displayName: c.displayName
-			}))
+			})),
+			failure: null
 		};
 	} catch (err) {
+		// Unknown is not "none configured": the page shows the failure instead.
 		console.warn('GetLoginMethods failed', err);
 		return {
 			passwordEnabled: false,
 			webauthnEnabled: false,
 			oidcClients: [],
-			error: (err as Error).message
+			failure: loadFailure(err)
 		};
 	}
 };

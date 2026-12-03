@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDate } from '#lib/format.js';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
+	import LoadError from '#lib/components/LoadError.svelte';
 
 	type App = {
 		client_id: string;
@@ -16,13 +19,15 @@
 	let apps = $state<App[]>([]);
 	let error = $state<string | null>(null);
 	let loaded = $state(false);
+	// A failed list must not read as "no apps are authorized".
+	let failure = $state<LoadFailure | null>(null);
 
 	async function load() {
 		try {
-			const res = await fetch('/api/oauth/apps');
-			if (res.ok) apps = (await res.json()).apps ?? [];
-		} catch {
-			/* ignore */
+			apps = (await fetchJSON<{ apps?: App[] }>('/api/oauth/apps')).apps ?? [];
+			failure = null;
+		} catch (e) {
+			failure = loadFailure(e);
 		} finally {
 			loaded = true;
 		}
@@ -37,11 +42,12 @@
 			const res = await fetch(`/api/oauth/apps/${encodeURIComponent(a.client_id)}`, {
 				method: 'DELETE'
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
-			await load();
+			await ensureOk(res);
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
+			return;
 		}
+		await load();
 	}
 </script>
 
@@ -58,7 +64,9 @@
 		</div>
 	{/if}
 
-	{#if loaded && apps.length === 0}
+	{#if failure}
+		<LoadError {failure} inline />
+	{:else if loaded && apps.length === 0}
 		<p class="text-xs text-zinc-600">No apps are authorized.</p>
 	{:else if apps.length > 0}
 		<ul class="divide-y divide-zinc-800 rounded border border-zinc-800">
