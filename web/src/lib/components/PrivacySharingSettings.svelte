@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import MapPicker from '#lib/components/MapPicker.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
 
 	// Privacy & sharing controls: public-profile opt-in, the per-audience
 	// visibility policy, and privacy zones. Backs onto /api/profile/*.
@@ -20,7 +23,14 @@
 	let policy = $state<Record<string, string[]>>({});
 	let saving = $state(false);
 	let saved = $state(false);
-	let loadError = $state<string | null>(null);
+	// Each part shows its own failure in place of its controls: an unknown
+	// setting must not read as "off" / "none".
+	let profileFailure = $state<LoadFailure | null>(null);
+	let policyFailure = $state<LoadFailure | null>(null);
+	let zonesFailure = $state<LoadFailure | null>(null);
+	let zonesLoaded = $state(false);
+	let publicError = $state<string | null>(null);
+	let policyError = $state<string | null>(null);
 	// Saving is blocked until the policy loaded, otherwise a failed fetch would
 	// be saved back as an empty policy.
 	let policyLoaded = $state(false);
@@ -29,42 +39,47 @@
 		username = usernameProp;
 		// public toggle is derived from the profile endpoint
 		try {
-			const p = await fetch(`/api/profiles/${username}`);
-			if (!p.ok) throw new Error(p.statusText);
-			const b = await p.json();
+			const b = await fetchJSON<{ is_public: boolean }>(`/api/profiles/${username}`);
 			isPublic = b.is_public;
-		} catch {
-			loadError = 'Could not load your profile settings — reload to retry.';
+		} catch (e) {
+			profileFailure = loadFailure(e);
 		}
 		try {
-			const v = await fetch('/api/profile/visibility');
-			if (!v.ok) throw new Error(v.statusText);
-			const b = await v.json();
+			const b = await fetchJSON<{
+				all_audiences?: string[];
+				all_categories?: string[];
+				policy?: Record<string, string[]>;
+			}>('/api/profile/visibility');
 			audiences = b.all_audiences ?? ['public', 'followers', 'link'];
 			categories = b.all_categories ?? [];
 			policy = b.policy ?? {};
 			policyLoaded = true;
-		} catch {
-			loadError = 'Could not load your visibility policy — reload to retry.';
+		} catch (e) {
+			policyFailure = loadFailure(e);
 		}
 		try {
-			const z = await fetch('/api/profile/privacy-zones');
-			if (!z.ok) throw new Error(z.statusText);
-			const b = await z.json();
+			const b = await fetchJSON<{ zones?: Zone[] }>('/api/profile/privacy-zones');
 			zones = b.zones ?? [];
-		} catch {
-			loadError = 'Could not load your privacy zones — reload to retry.';
+			zonesLoaded = true;
+		} catch (e) {
+			zonesFailure = loadFailure(e);
 		}
 	});
 
 	async function togglePublic() {
 		const next = !isPublic;
-		const res = await fetch('/api/profile/public', {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ public: next })
-		});
-		if (res.ok) isPublic = next;
+		publicError = null;
+		try {
+			const res = await fetch('/api/profile/public', {
+				method: 'PUT',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ public: next })
+			});
+			await ensureOk(res);
+			isPublic = next;
+		} catch (e) {
+			publicError = failureText(loadFailure(e));
+		}
 	}
 
 	function has(aud: string, cat: string): boolean {
@@ -80,16 +95,18 @@
 	async function savePolicy() {
 		saving = true;
 		saved = false;
+		policyError = null;
 		try {
 			const res = await fetch('/api/profile/visibility', {
 				method: 'PUT',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ policy })
 			});
-			if (res.ok) {
-				saved = true;
-				setTimeout(() => (saved = false), 2000);
-			}
+			await ensureOk(res);
+			saved = true;
+			setTimeout(() => (saved = false), 2000);
+		} catch (e) {
+			policyError = failureText(loadFailure(e));
 		} finally {
 			saving = false;
 		}
@@ -119,22 +136,26 @@
 		}
 		const radius = parseFloat(newZone.radius_m) || 200;
 		const body = { label: newZone.label, lat: coords.lat, lng: coords.lng, radius_m: radius };
-		const res = await fetch('/api/profile/privacy-zones', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify(body)
-		});
-		if (res.ok) {
-			const b = await res.json();
+		try {
+			const b = await fetchJSON<{ id: string }>('/api/profile/privacy-zones', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify(body)
+			});
 			zones = [...zones, { id: b.id, ...body }];
 			newZone = { label: '', coords: '', radius_m: '200' };
-		} else {
-			zoneError = 'Could not save the zone — please try again.';
+		} catch (e) {
+			zoneError = failureText(loadFailure(e));
 		}
 	}
 	async function delZone(id: string) {
-		const res = await fetch(`/api/profile/privacy-zones/${id}`, { method: 'DELETE' });
-		if (res.ok) zones = zones.filter((z) => z.id !== id);
+		zoneError = null;
+		try {
+			await ensureOk(await fetch(`/api/profile/privacy-zones/${id}`, { method: 'DELETE' }));
+			zones = zones.filter((z) => z.id !== id);
+		} catch (e) {
+			zoneError = failureText(loadFailure(e));
+		}
 	}
 </script>
 
@@ -143,11 +164,6 @@
 		<h2 class="mb-1 text-lg font-semibold">Privacy &amp; Sharing</h2>
 		<p class="text-sm text-zinc-400">Control who sees what across your activities.</p>
 	</div>
-	{#if loadError}
-		<div class="rounded border border-red-700/50 bg-red-950/30 px-3 py-2 text-sm text-red-300">
-			{loadError}
-		</div>
-	{/if}
 
 	<!-- Public profile -->
 	<div
@@ -159,16 +175,21 @@
 				When on, anyone can view your profile at <code class="text-zinc-300">/u/{username}</code> (subject
 				to the rules below).
 			</div>
+			{#if publicError}<div class="mt-1 text-xs text-red-300">{publicError}</div>{/if}
 		</div>
-		<button
-			onclick={togglePublic}
-			aria-label="Toggle public profile"
-			class={`relative h-6 w-11 rounded-full transition max-md:shrink-0 ${isPublic ? 'bg-accent-500' : 'bg-zinc-700'}`}
-		>
-			<span
-				class={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition ${isPublic ? 'left-[22px]' : 'left-0.5'}`}
-			></span>
-		</button>
+		{#if profileFailure}
+			<div class="max-md:shrink-0"><LoadError failure={profileFailure} inline /></div>
+		{:else}
+			<button
+				onclick={togglePublic}
+				aria-label="Toggle public profile"
+				class={`relative h-6 w-11 rounded-full transition max-md:shrink-0 ${isPublic ? 'bg-accent-500' : 'bg-zinc-700'}`}
+			>
+				<span
+					class={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition ${isPublic ? 'left-[22px]' : 'left-0.5'}`}
+				></span>
+			</button>
+		{/if}
 	</div>
 
 	<!-- Visibility policy -->
@@ -178,6 +199,9 @@
 			For each audience, tick the data they may see. Unticked fields are hidden; an audience with
 			nothing ticked can't see the activity at all.
 		</p>
+		{#if policyFailure}
+			<LoadError failure={policyFailure} inline />
+		{/if}
 		<div class="overflow-x-auto">
 			<table class="w-full text-sm">
 				<thead>
@@ -213,6 +237,7 @@
 				{saving ? 'Saving…' : 'Save visibility'}
 			</button>
 			{#if saved}<span class="text-sm text-emerald-400">Saved ✓</span>{/if}
+			{#if policyError}<span class="text-xs text-red-300">{policyError}</span>{/if}
 		</div>
 	</div>
 
@@ -237,7 +262,11 @@
 					</button>
 				</li>
 			{/each}
-			{#if zones.length === 0}<li class="text-sm text-zinc-500">No privacy zones.</li>{/if}
+			{#if zonesFailure}
+				<li><LoadError failure={zonesFailure} inline /></li>
+			{:else if zonesLoaded && zones.length === 0}
+				<li class="text-sm text-zinc-500">No privacy zones.</li>
+			{/if}
 		</ul>
 		{#if zoneError}
 			<div

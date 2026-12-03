@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import SportIcon from '#lib/components/SportIcon.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
 	import { formatDateOnly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -22,16 +25,15 @@
 
 	let items = $state<Item[]>([]);
 	let loaded = $state(false);
-	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 	let busy = $state<string | null>(null);
+	let actionError = $state<{ key: string; text: string } | null>(null);
 
 	async function load() {
 		try {
-			const res = await fetch('/api/review-queue');
-			if (!res.ok) throw new Error(await res.text());
-			items = (await res.json()).items ?? [];
+			items = (await fetchJSON<{ items?: Item[] }>('/api/review-queue')).items ?? [];
 		} catch (e) {
-			error = (e as Error).message || 'failed to load';
+			failure = loadFailure(e);
 		}
 		loaded = true;
 	}
@@ -40,13 +42,18 @@
 	async function post(it: Item, url: string, body: object) {
 		const key = itemKey(it);
 		busy = key;
+		actionError = null;
 		try {
-			const res = await fetch(url, {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify(body)
-			});
-			if (res.ok) items = items.filter((i) => itemKey(i) !== key);
+			await ensureOk(
+				await fetch(url, {
+					method: 'POST',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify(body)
+				})
+			);
+			items = items.filter((i) => itemKey(i) !== key);
+		} catch (e) {
+			actionError = { key, text: failureText(loadFailure(e)) };
 		} finally {
 			busy = null;
 		}
@@ -70,8 +77,8 @@
 
 	{#if !loaded}
 		<p class="text-sm text-zinc-600">Loading…</p>
-	{:else if error}
-		<p class="text-sm text-red-400">{error}</p>
+	{:else if failure}
+		<LoadError {failure} />
 	{:else if items.length === 0}
 		<p class="text-sm text-zinc-500">Nothing to review — all merges are high-confidence. 🎉</p>
 	{:else}
@@ -96,6 +103,9 @@
 									{m.review_dup_other()}
 								</a>
 							</div>
+						{/if}
+						{#if actionError?.key === itemKey(it)}
+							<div class="text-xs text-red-400">{actionError.text}</div>
 						{/if}
 					</div>
 					{#if it.kind === 'duplicate'}

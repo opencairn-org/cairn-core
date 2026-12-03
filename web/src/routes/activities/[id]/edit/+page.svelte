@@ -8,6 +8,9 @@
 	import SportIcon from '#lib/components/SportIcon.svelte';
 	import GearPicker from '#lib/components/GearPicker.svelte';
 	import ActivityNav from '#lib/components/ActivityNav.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageData } from './$types';
 
@@ -125,7 +128,7 @@
 			});
 			goto(`/activities/${init.id}`);
 		} catch (e) {
-			errMsg = (e as Error).message;
+			errMsg = failureText(loadFailure(e));
 			saving = false;
 		}
 	}
@@ -153,6 +156,8 @@
 	});
 	let sourcing = $state(false);
 	let sourceMsg = $state<string | null>(null);
+	// An empty donor list must not read as "no other activities".
+	let donorsFailure = $state<LoadFailure | null>(null);
 
 	onMount(async () => {
 		try {
@@ -166,8 +171,8 @@
 					const name = a.title || enumName(ActivityType, a.type) || 'activity';
 					return { id: a.id, label: `${name} — ${when}` };
 				});
-		} catch {
-			/* non-fatal: the sourcing section just stays empty */
+		} catch (e) {
+			donorsFailure = loadFailure(e);
 		}
 	});
 
@@ -184,15 +189,16 @@
 		}
 		sourcing = true;
 		try {
-			const res = await fetch(`/api/activities/${init.id}/source-from`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ donor_id: donorId, groups })
-			});
-			if (!res.ok) throw new Error((await res.text()).trim() || `HTTP ${res.status}`);
+			await ensureOk(
+				await fetch(`/api/activities/${init.id}/source-from`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ donor_id: donorId, groups })
+				})
+			);
 			goto(`/activities/${init.id}`);
 		} catch (e) {
-			sourceMsg = (e as Error).message;
+			sourceMsg = failureText(loadFailure(e));
 			sourcing = false;
 		}
 	}
@@ -360,7 +366,16 @@
 					· {init.gearSetBy === 'user' ? m.gear_set_by_user() : m.gear_set_by_merge()}
 				</span>
 			</label>
-			<GearPicker gear={data.gear} {type} bind:value={gearId} disabled={resetGear} />
+			<!-- Disabled without the list: it couldn't show the current gear. -->
+			<GearPicker
+				gear={data.gear}
+				{type}
+				bind:value={gearId}
+				disabled={resetGear || !!data.gearFailure}
+			/>
+			{#if data.gearFailure}
+				<div class="mt-1"><LoadError failure={data.gearFailure} inline /></div>
+			{/if}
 			{#if init.gearSetBy === 'user'}
 				<label class="mt-1.5 flex items-center gap-2 text-xs text-zinc-400">
 					<input type="checkbox" bind:checked={resetGear} />
@@ -432,6 +447,9 @@
 						<option value={d.id}>{d.label}</option>
 					{/each}
 				</select>
+				{#if donorsFailure}
+					<div class="mt-1"><LoadError failure={donorsFailure} inline /></div>
+				{/if}
 			</div>
 
 			<div class="flex flex-wrap gap-x-4 gap-y-2">

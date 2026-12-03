@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatRelativeDate } from '#lib/format.js';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
 
 	// Kudos + comments for an activity. Self-contained: it probes the social
 	// endpoints; if the viewer isn't permitted (403) it renders nothing.
@@ -16,6 +19,12 @@
 	let comments = $state<Comment[]>([]);
 	let draft = $state('');
 	let busy = $state(false);
+	// Load failures replace the count / "no comments" (which would read as
+	// none); action errors sit next to the control that failed.
+	let kudosFailure = $state<LoadFailure | null>(null);
+	let commentsFailure = $state<LoadFailure | null>(null);
+	let kudosError = $state<string | null>(null);
+	let commentError = $state<string | null>(null);
 
 	async function loadKudos() {
 		const res = await fetch(`/api/activities/${activityId}/kudos`);
@@ -23,32 +32,42 @@
 			permitted = false;
 			return;
 		}
-		if (!res.ok) return;
-		const b = await res.json();
+		const b = await (await ensureOk(res)).json();
 		count = b.count;
 		hasKudos = b.has_kudos;
 		kudosers = b.kudosers ?? [];
+		kudosFailure = null;
 	}
+	// Keeps the last good list on failure; the failure note shows beside it.
 	async function loadComments() {
-		const res = await fetch(`/api/activities/${activityId}/comments`);
-		if (!res.ok) return;
-		const b = await res.json();
-		comments = b.comments ?? [];
+		try {
+			const b = await fetchJSON<{ comments?: Comment[] }>(`/api/activities/${activityId}/comments`);
+			comments = b.comments ?? [];
+			commentsFailure = null;
+		} catch (e) {
+			commentsFailure = loadFailure(e);
+		}
 	}
 
 	async function toggleKudos() {
 		busy = true;
+		kudosError = null;
 		try {
-			const res = await fetch(`/api/activities/${activityId}/kudos`, {
-				method: hasKudos ? 'DELETE' : 'POST',
-				headers: { 'Content-Type': 'application/json' }
-			});
-			if (res.ok) {
-				const b = await res.json();
-				count = b.count;
-				hasKudos = b.has_kudos;
-				await loadKudos();
-			}
+			const b = await fetchJSON<{ count: number; has_kudos: boolean }>(
+				`/api/activities/${activityId}/kudos`,
+				{
+					method: hasKudos ? 'DELETE' : 'POST',
+					headers: { 'Content-Type': 'application/json' }
+				}
+			);
+			count = b.count;
+			hasKudos = b.has_kudos;
+			kudosFailure = null;
+			// Only refreshes the names; the toggle itself is done, so a failed
+			// refresh just leaves them stale.
+			await loadKudos().catch(() => {});
+		} catch (e) {
+			kudosError = failureText(loadFailure(e));
 		} finally {
 			busy = false;
 		}
@@ -58,28 +77,41 @@
 		const text = draft.trim();
 		if (!text) return;
 		busy = true;
+		commentError = null;
 		try {
-			const res = await fetch(`/api/activities/${activityId}/comments`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ body: text })
-			});
-			if (res.ok) {
-				draft = '';
-				await loadComments();
-			}
+			await ensureOk(
+				await fetch(`/api/activities/${activityId}/comments`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ body: text })
+				})
+			);
+			draft = '';
+			await loadComments();
+		} catch (e) {
+			// The draft stays, so nothing typed is lost.
+			commentError = failureText(loadFailure(e));
 		} finally {
 			busy = false;
 		}
 	}
 
 	async function deleteComment(id: string) {
-		const res = await fetch(`/api/comments/${id}`, { method: 'DELETE' });
-		if (res.ok) comments = comments.filter((c) => c.id !== id);
+		commentError = null;
+		try {
+			await ensureOk(await fetch(`/api/comments/${id}`, { method: 'DELETE' }));
+			comments = comments.filter((c) => c.id !== id);
+		} catch (e) {
+			commentError = failureText(loadFailure(e));
+		}
 	}
 
 	onMount(async () => {
-		await loadKudos();
+		try {
+			await loadKudos();
+		} catch (e) {
+			kudosFailure = loadFailure(e);
+		}
 		if (permitted) await loadComments();
 	});
 </script>
@@ -95,7 +127,12 @@
 				<span>👏</span>
 				<span>{hasKudos ? 'Given' : 'Kudos'}</span>
 			</button>
-			<span class="text-sm text-zinc-400">{count} {count === 1 ? 'kudos' : 'kudos'}</span>
+			{#if kudosFailure}
+				<LoadError failure={kudosFailure} inline />
+			{:else}
+				<span class="text-sm text-zinc-400">{count} {count === 1 ? 'kudos' : 'kudos'}</span>
+			{/if}
+			{#if kudosError}<span class="text-xs text-red-300">{kudosError}</span>{/if}
 		</div>
 		{#if kudosers.length > 0}
 			<div class="mb-4 flex flex-wrap gap-2 text-xs text-zinc-400">
@@ -124,7 +161,9 @@
 					</button>
 				</div>
 			{/each}
-			{#if comments.length === 0}
+			{#if commentsFailure}
+				<LoadError failure={commentsFailure} inline />
+			{:else if comments.length === 0}
 				<p class="text-sm text-zinc-500">No comments yet.</p>
 			{/if}
 		</div>
@@ -144,5 +183,6 @@
 				Post
 			</button>
 		</div>
+		{#if commentError}<p class="mt-2 text-xs text-red-300">{commentError}</p>{/if}
 	</section>
 {/if}

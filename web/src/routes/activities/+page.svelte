@@ -4,6 +4,9 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
 	import ActivityFilterBar from '#lib/components/ActivityFilterBar.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 	import { ActivityFilter, humanize, type ActivityFacets } from '#lib/activity-filter.svelte.js';
 	import {
 		formatDistance,
@@ -58,6 +61,7 @@
 	let items = $state<FeedActivity[]>([]);
 	let pageNum = $state(1);
 	let loading = $state(false);
+	let failure = $state<LoadFailure | null>(null);
 
 	const totalPages = $derived(feed ? Math.max(1, Math.ceil(feed.matched / PAGE_SIZE)) : 1);
 
@@ -94,14 +98,19 @@
 			const q = filter.params();
 			q.set('limit', String(PAGE_SIZE));
 			q.set('offset', String((p - 1) * PAGE_SIZE));
-			const res = await fetch(`/api/activities/feed?${q.toString()}`, { signal: ctrl.signal });
-			if (res.ok && seq === feedSeq) {
+			const res = await ensureOk(
+				await fetch(`/api/activities/feed?${q.toString()}`, { signal: ctrl.signal })
+			);
+			if (seq === feedSeq) {
 				const data: Feed = await res.json();
 				items = data.activities;
 				feed = data;
+				failure = null;
 			}
-		} catch {
-			/* ignore (includes aborts) */
+		} catch (e) {
+			// A superseded (aborted) request is not a failure; a real one must not
+			// render as "no activities".
+			if (seq === feedSeq && !ctrl.signal.aborted) failure = loadFailure(e);
 		} finally {
 			if (seq === feedSeq) loading = false;
 		}
@@ -154,7 +163,7 @@
 				await refreshAll();
 			}
 		} catch (e) {
-			uploadError = (e as Error).message;
+			uploadError = failureText(loadFailure(e));
 		} finally {
 			uploading = false;
 		}
@@ -241,7 +250,9 @@
 
 	<ActivityFilterBar {filter} facets={feed?.facets ?? null} />
 
-	{#if items.length === 0 && !loading}
+	{#if failure && !loading}
+		<LoadError {failure} />
+	{:else if items.length === 0 && !loading}
 		<div
 			class="rounded-lg border border-zinc-800 bg-zinc-900/40 p-8 text-center text-sm text-zinc-400"
 		>

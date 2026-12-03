@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDate, formatDateOnly } from '#lib/format.js';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { fetchJSON } from '#lib/http.js';
 	import {
 		formatMetricValue,
 		groupMetrics,
@@ -32,6 +35,7 @@
 
 	let metrics = $state<Metric[]>([]);
 	let loaded = $state(false);
+	let failure = $state<LoadFailure | null>(null);
 	let days = $state(90);
 
 	// Every other key a worker or the user stored, from the metrics store (/api/metrics).
@@ -39,30 +43,37 @@
 	let trends = $state<Record<string, number[]>>({});
 	let selected = $state<string | null>(null);
 	let history = $state<StoredMetric[] | null>(null);
+	let historyFailure = $state<LoadFailure | null>(null);
 
-	async function json<T>(url: string): Promise<T | null> {
-		try {
-			const res = await fetch(url);
-			return res.ok ? ((await res.json()) as T) : null;
-		} catch {
-			return null;
-		}
-	}
-
+	// A failed read records the first failure and leaves its part empty, so
+	// what did load still renders, but nothing reads as "no data".
 	async function loadHealth(): Promise<Metric[]> {
 		return Promise.all(
 			DEFS.map(async (d) => {
-				const series =
-					(await json<{ series?: Point[] }>(`/api/health?type=${d.type}&days=${days}`))?.series ??
-					[];
+				let series: Point[] = [];
+				try {
+					series =
+						(await fetchJSON<{ series?: Point[] }>(`/api/health?type=${d.type}&days=${days}`))
+							.series ?? [];
+				} catch (e) {
+					failure ??= loadFailure(e);
+				}
 				return { ...d, series, latest: series.at(-1) ?? null };
 			})
 		);
 	}
 
 	async function loadStore(): Promise<[MetricGroup[], Record<string, number[]>]> {
-		const latest = await json<{ metrics?: Record<string, StoredMetric> }>('/api/metrics/latest');
-		const all = Object.values(latest?.metrics ?? {});
+		let all: StoredMetric[];
+		try {
+			const latest = await fetchJSON<{ metrics?: Record<string, StoredMetric> }>(
+				'/api/metrics/latest'
+			);
+			all = Object.values(latest.metrics ?? {});
+		} catch (e) {
+			failure ??= loadFailure(e);
+			return [[], {}];
+		}
 		const to = new Date();
 		const from = new Date(to.getTime() - days * 86_400_000);
 		const window = `from=${from.toISOString().slice(0, 19)}Z&to=${to.toISOString().slice(0, 19)}Z`;
@@ -70,9 +81,10 @@
 			all
 				.filter((m) => m.value_numeric != null)
 				.map(async (m) => {
-					const res = await json<{ points?: { value: number }[] }>(
+					// Best-effort: a missing sparkline claims nothing; the value still shows.
+					const res = await fetchJSON<{ points?: { value: number }[] }>(
 						`/api/metrics/series?key=${encodeURIComponent(m.key)}&bucket=day&aggregation=last&${window}`
-					);
+					).catch(() => null);
 					return [m.key, (res?.points ?? []).map((p) => p.value)] as const;
 				})
 		);
@@ -81,6 +93,7 @@
 
 	async function load() {
 		loaded = false;
+		failure = null;
 		[metrics, [groups, trends]] = await Promise.all([loadHealth(), loadStore()]);
 		loaded = true;
 	}
@@ -93,10 +106,15 @@
 		}
 		selected = key;
 		history = null;
-		const res = await json<{ metrics?: StoredMetric[] }>(
-			`/api/metrics?keys=${encodeURIComponent(key)}&limit=30`
-		);
-		if (selected === key) history = res?.metrics ?? [];
+		historyFailure = null;
+		try {
+			const res = await fetchJSON<{ metrics?: StoredMetric[] }>(
+				`/api/metrics?keys=${encodeURIComponent(key)}&limit=30`
+			);
+			if (selected === key) history = res.metrics ?? [];
+		} catch (e) {
+			if (selected === key) historyFailure = loadFailure(e);
+		}
 	}
 
 	function display(m: StoredMetric): string {
@@ -142,12 +160,15 @@
 
 	{#if !loaded}
 		<p class="text-sm text-zinc-600">Loading…</p>
+	{:else if failure && !anyData}
+		<LoadError {failure} />
 	{:else if !anyData}
 		<p class="text-sm text-zinc-500">
 			No health data yet. Connect a provider that supplies health data and run "Import health" from
 			<a href="/connections" class="text-accent-400 hover:text-accent-300">Connections</a>.
 		</p>
 	{:else}
+		{#if failure}<div class="mb-3"><LoadError {failure} inline /></div>{/if}
 		{#if anyHealth}
 			<div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				{#each metrics as m (m.type)}
@@ -247,7 +268,9 @@
 								Close
 							</button>
 						</div>
-						{#if history == null}
+						{#if historyFailure}
+							<LoadError failure={historyFailure} inline />
+						{:else if history == null}
 							<p class="text-xs text-zinc-600">Loading…</p>
 						{:else if history.length === 0}
 							<p class="text-xs text-zinc-500">No entries.</p>

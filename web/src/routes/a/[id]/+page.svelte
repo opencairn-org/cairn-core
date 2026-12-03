@@ -3,6 +3,9 @@
 	import { goto } from '$app/navigation';
 	import SportIcon from '#lib/components/SportIcon.svelte';
 	import KudosComments from '#lib/components/KudosComments.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { fetchJSON, responseError } from '#lib/http.js';
 	import { formatDistance, formatDuration, formatRelativeDate } from '#lib/format.js';
 
 	let { data } = $props();
@@ -30,7 +33,9 @@
 	let activity = $state<Activity | null>(null);
 	let owner = $state<Card | null>(null);
 	let error = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 	let photos = $state<{ id: string; url: string; caption: string }[]>([]);
+	let photosFailure = $state<LoadFailure | null>(null);
 
 	async function load() {
 		try {
@@ -43,7 +48,7 @@
 				error = 'Activity not found.';
 				return;
 			}
-			if (!res.ok) throw new Error((await res.text()).trim());
+			if (!res.ok) throw await responseError(res);
 			const body = await res.json();
 			// Owners get the full-fidelity page.
 			if (body.is_owner) {
@@ -54,14 +59,14 @@
 			owner = body.owner;
 			if (activity?.photos_url) {
 				try {
-					const pr = await fetch(activity.photos_url);
-					if (pr.ok) photos = (await pr.json()).attachments ?? [];
-				} catch {
-					/* ignore */
+					const b = await fetchJSON<{ attachments?: typeof photos }>(activity.photos_url);
+					photos = b.attachments ?? [];
+				} catch (e) {
+					photosFailure = loadFailure(e);
 				}
 			}
 		} catch (e) {
-			error = (e as Error).message;
+			failure = loadFailure(e);
 		}
 	}
 
@@ -74,6 +79,8 @@
 <div class="mx-auto max-w-2xl px-4 py-6">
 	{#if error}
 		<div class="rounded-lg border border-dashed p-8 text-center text-sm text-zinc-400">{error}</div>
+	{:else if failure}
+		<LoadError {failure} />
 	{:else if activity}
 		<header class="mb-4 flex items-center gap-3">
 			<SportIcon type={activity.type} size={28} />
@@ -121,7 +128,9 @@
 				</div>{/if}
 		</div>
 
-		{#if photos.length > 0}
+		{#if photosFailure}
+			<div class="mt-4"><LoadError failure={photosFailure} inline /></div>
+		{:else if photos.length > 0}
 			<div class="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
 				{#each photos as p (p.id)}
 					<img

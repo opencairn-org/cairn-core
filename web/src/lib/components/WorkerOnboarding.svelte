@@ -2,6 +2,9 @@
 	import { onMount } from 'svelte';
 	import { formatDate } from '#lib/format.js';
 	import { enrollmentRequest, enrollmentStatus, providerError } from '#lib/enrollments.js';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk } from '#lib/http.js';
 
 	type Enrollment = {
 		id: string;
@@ -73,21 +76,24 @@
 	let creating = $state(false);
 	let error = $state<string | null>(null);
 	let newToken = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
+	let loaded = $state(false);
 
+	// A failed read is not "no workers connected".
 	async function load() {
 		try {
 			const [eRes, wRes] = await Promise.all([
 				fetch('/api/admin/worker-enrollments'),
 				fetch('/api/admin/workers')
 			]);
-			if (eRes.ok) {
-				const body = await eRes.json();
-				enrollments = body.enrollments ?? [];
-				providers = body.providers ?? [];
-			}
-			if (wRes.ok) workers = (await wRes.json()).workers ?? [];
-		} catch {
-			/* ignore */
+			const body = await (await ensureOk(eRes)).json();
+			enrollments = body.enrollments ?? [];
+			providers = body.providers ?? [];
+			workers = (await (await ensureOk(wRes)).json()).workers ?? [];
+			failure = null;
+			loaded = true;
+		} catch (e) {
+			failure = loadFailure(e);
 		}
 	}
 
@@ -103,29 +109,32 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(req)
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			const body = await res.json();
 			newToken = body.token;
 			note = '';
 			name = '';
 			await load();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			creating = false;
 		}
 	}
 
 	async function revoke(id: string) {
+		error = null;
 		try {
-			await fetch(`/api/admin/worker-enrollments/${id}/revoke`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ reason: 'revoked from admin UI' })
-			});
+			await ensureOk(
+				await fetch(`/api/admin/worker-enrollments/${id}/revoke`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ reason: 'revoked from admin UI' })
+				})
+			);
 			await load();
-		} catch {
-			/* ignore */
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		}
 	}
 
@@ -133,15 +142,18 @@
 	async function prolong(id: string) {
 		const days = Number(prompt('Extend expiry by how many days?', '365'));
 		if (!Number.isFinite(days) || days <= 0) return;
+		error = null;
 		try {
-			await fetch(`/api/admin/worker-enrollments/${id}/prolong`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ expires_in_hours: Math.round(days * 24) })
-			});
+			await ensureOk(
+				await fetch(`/api/admin/worker-enrollments/${id}/prolong`, {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ expires_in_hours: Math.round(days * 24) })
+				})
+			);
 			await load();
-		} catch {
-			/* ignore */
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		}
 	}
 
@@ -174,8 +186,13 @@
 			<h3 class="mb-2 text-xs font-medium uppercase tracking-wide text-zinc-500">
 				Connected workers
 			</h3>
+			{#if failure}
+				<LoadError {failure} inline />
+			{/if}
 			{#if workers.length === 0}
-				<p class="text-xs text-zinc-600">No workers connected right now.</p>
+				{#if loaded && !failure}
+					<p class="text-xs text-zinc-600">No workers connected right now.</p>
+				{/if}
 			{:else}
 				<ul class="divide-y divide-zinc-800 rounded border border-zinc-800">
 					{#each workers as w (w.instance_id)}

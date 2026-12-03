@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { refreshAll, goto } from '$app/navigation';
+	import { failureText, loadFailure } from '#lib/backend.svelte.js';
 
 	const code = $derived(page.url.searchParams.get('code') ?? '');
 
@@ -27,10 +28,7 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ code, password })
 			});
-			if (!res.ok) {
-				error = (await res.text()).trim() || 'Reset failed.';
-				return;
-			}
+			if (!res.ok) throw new Error((await res.text()).trim() || 'Reset failed.');
 			const body = await res.json().catch(() => ({}));
 			if (body.logged_in) {
 				await refreshAll();
@@ -39,7 +37,7 @@
 				await goto('/login?reset=1');
 			}
 		} catch (err) {
-			error = (err as Error).message;
+			error = failureText(loadFailure(err));
 		} finally {
 			busy = false;
 		}

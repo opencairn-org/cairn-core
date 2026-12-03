@@ -2,6 +2,7 @@
 	import { invalidateAll } from '$app/navigation';
 	import { clients } from '#lib/connect.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { failureText, loadFailure } from '#lib/backend.svelte.js';
 	import type { GearView } from '#lib/gear.js';
 	import GearPicker from './GearPicker.svelte';
 
@@ -21,7 +22,7 @@
 			await clients.activity.updateActivity({ id: activityId, fieldMask: ['gear_id'], gearId: id });
 			await invalidateAll();
 		} catch (e) {
-			errMsg = (e as Error).message;
+			errMsg = failureText(loadFailure(e));
 		} finally {
 			busy = false;
 		}

@@ -6,6 +6,8 @@
 	import { gearToView, type GearView } from '#lib/gear.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
 	import GearPicker from '#lib/components/GearPicker.svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	// Manual activity entry — posts to the REST endpoint, which feeds the same
@@ -29,11 +31,13 @@
 	// the user's choice.
 	let gearId = $state('');
 	let gear = $state<GearView[]>([]);
+	// Without the list there's no picker; say why instead of hiding it silently.
+	let gearFailure = $state<LoadFailure | null>(null);
 	onMount(async () => {
 		try {
 			gear = (await clients.gear.listGear({})).gear.map(gearToView);
-		} catch {
-			/* no gear picker without the list */
+		} catch (e) {
+			gearFailure = loadFailure(e);
 		}
 	});
 
@@ -86,7 +90,7 @@
 			const out = await res.json();
 			goto(`/activities/${out.activity_id}`);
 		} catch (e) {
-			errMsg = (e as Error).message;
+			errMsg = failureText(loadFailure(e));
 			saving = false;
 		}
 	}
@@ -147,6 +151,11 @@
 					{m.gear_title()}
 				</label>
 				<GearPicker {gear} {type} bind:value={gearId} />
+			</div>
+		{:else if gearFailure}
+			<div>
+				<span class="block text-xs uppercase tracking-wide text-zinc-500">{m.gear_title()}</span>
+				<LoadError failure={gearFailure} inline />
 			</div>
 		{/if}
 

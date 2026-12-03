@@ -3,6 +3,7 @@ import { connectClients, isUnauthenticated, Code, ConnectError } from '#lib/conn
 import { ActivityType, Discipline, GearSetBy, Privacy } from '#lib/proto/cairn/v1/activity_pb.js';
 import { enumName, protoDurationToSeconds } from '#lib/proto-helpers.js';
 import { gearToView } from '#lib/gear.js';
+import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 import type { PageLoad } from './$types';
 
 // Loads the full activity (incl. tags/privacy) for the edit form, independent
@@ -12,12 +13,18 @@ export const load: PageLoad = async ({ fetch, url, params }) => {
 	try {
 		const [res, gearRes] = await Promise.all([
 			clients.activity.getActivity({ id: params.id }),
-			clients.gear.listGear({ includeRetired: true }).catch(() => ({ gear: [] }))
+			// Without the list the picker can't show the current gear: flagged so
+			// the page says so instead of offering only "no gear".
+			clients.gear
+				.listGear({ includeRetired: true })
+				.then((r) => ({ gear: r.gear, failure: null as LoadFailure | null }))
+				.catch((err: unknown) => ({ gear: [], failure: loadFailure(err) }))
 		]);
 		const a = res.activity;
 		if (!a) error(404, 'Activity not found');
 		return {
 			gear: gearRes.gear.map(gearToView),
+			gearFailure: gearRes.failure,
 			edit: {
 				id: a.id,
 				title: a.title,

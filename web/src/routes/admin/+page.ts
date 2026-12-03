@@ -28,7 +28,8 @@ export const load: PageLoad = async ({ fetch, url, parent }) => {
 		if (err instanceof ConnectError && err.code === Code.PermissionDenied) {
 			error(403, 'Admin only');
 		}
-		error(500, (err as Error).message);
+		// Unexpected: +error.svelte (via handleError) tells an outage from a failure.
+		throw err;
 	}
 };
 

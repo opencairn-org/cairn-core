@@ -1,39 +1,42 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
 
 	type Club = { id: string; slug: string; name: string; is_public: boolean; member_count: number };
 	let clubs = $state<Club[]>([]);
+	let loaded = $state(false);
+	let failure = $state<LoadFailure | null>(null);
 	let error = $state<string | null>(null);
 	let showCreate = $state(false);
 	let form = $state({ name: '', description: '', is_public: true });
 	let creating = $state(false);
 
 	async function load() {
-		error = null;
+		failure = null;
 		try {
-			const res = await fetch('/api/clubs');
-			if (!res.ok) throw new Error((await res.text()).trim());
-			clubs = (await res.json()).clubs ?? [];
+			clubs = (await fetchJSON<{ clubs?: Club[] }>('/api/clubs')).clubs ?? [];
+			loaded = true;
 		} catch (e) {
-			error = (e as Error).message;
+			failure = loadFailure(e);
 		}
 	}
 
 	async function create() {
 		if (!form.name.trim()) return;
 		creating = true;
+		error = null;
 		try {
 			const res = await fetch('/api/clubs', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify(form)
 			});
-			if (res.ok) {
-				const b = await res.json();
-				window.location.href = `/clubs/${b.slug}`;
-			} else {
-				error = (await res.text()).trim();
-			}
+			const b = await (await ensureOk(res)).json();
+			window.location.href = `/clubs/${b.slug}`;
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		} finally {
 			creating = false;
 		}
@@ -54,8 +57,6 @@
 			{showCreate ? 'Cancel' : 'New club'}
 		</button>
 	</div>
-
-	{#if error}<p class="mb-3 rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>{/if}
 
 	{#if showCreate}
 		<div class="mb-4 space-y-3 rounded-lg border p-4">
@@ -79,10 +80,13 @@
 			>
 				{creating ? 'Creating…' : 'Create club'}
 			</button>
+			{#if error}<p class="rounded bg-red-50 p-3 text-sm text-red-700">{error}</p>{/if}
 		</div>
 	{/if}
 
-	{#if clubs.length === 0}
+	{#if failure}
+		<LoadError {failure} />
+	{:else if loaded && clubs.length === 0}
 		<p class="rounded-lg border border-dashed p-8 text-center text-sm text-gray-500">
 			No clubs yet. Create one!
 		</p>

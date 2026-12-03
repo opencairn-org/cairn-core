@@ -4,6 +4,9 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatDate } from '#lib/format.js';
 	import { quietly } from '#lib/loading.svelte.js';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
 
 	// When `connectionId` is set, only the account belonging to that connection
 	// is shown (no outer "Connected accounts" header) — used to embed an
@@ -102,6 +105,7 @@
 	};
 	let historyOpen = $state<Record<string, boolean>>({});
 	let history = $state<Record<string, HistoryEvent[]>>({});
+	let historyFailure = $state<Record<string, LoadFailure | null>>({});
 
 	async function toggleHistory(id: string) {
 		historyOpen = { ...historyOpen, [id]: !historyOpen[id] };
@@ -109,10 +113,12 @@
 	}
 	async function loadHistory(id: string) {
 		try {
-			const res = await fetch(`/api/accounts/${id}/history`);
-			if (res.ok) history = { ...history, [id]: (await res.json()).events ?? [] };
-		} catch {
-			/* ignore */
+			const b = await fetchJSON<{ events?: HistoryEvent[] }>(`/api/accounts/${id}/history`);
+			history = { ...history, [id]: b.events ?? [] };
+			historyFailure = { ...historyFailure, [id]: null };
+		} catch (e) {
+			// Not "no history yet": the panel shows the failure instead.
+			historyFailure = { ...historyFailure, [id]: loadFailure(e) };
 		}
 	}
 	const HISTORY_LABEL: Record<string, string> = {
@@ -148,6 +154,7 @@
 	};
 	let queueOpen = $state<Record<string, boolean>>({});
 	let queueItems = $state<Record<string, QueueItem[]>>({});
+	let queueFailure = $state<Record<string, LoadFailure | null>>({});
 	let queueShowAll = $state<Record<string, boolean>>({});
 
 	async function toggleQueue(id: string) {
@@ -157,12 +164,14 @@
 	async function loadQueueItems(id: string) {
 		try {
 			const status = queueShowAll[id] ? 'all' : '';
-			const res = await fetch(
+			const b = await fetchJSON<{ items?: QueueItem[] }>(
 				`/api/accounts/${id}/queue/items?limit=100${status ? `&status=${status}` : ''}`
 			);
-			if (res.ok) queueItems = { ...queueItems, [id]: (await res.json()).items ?? [] };
-		} catch {
-			/* ignore */
+			queueItems = { ...queueItems, [id]: b.items ?? [] };
+			queueFailure = { ...queueFailure, [id]: null };
+		} catch (e) {
+			// Not "queue is empty": the panel shows the failure instead.
+			queueFailure = { ...queueFailure, [id]: loadFailure(e) };
 		}
 	}
 	async function toggleQueueShowAll(id: string) {
@@ -182,46 +191,52 @@
 			const res = await fetch(`/api/accounts/${accountId}/queue/items/${itemId}/${action}`, {
 				method: 'POST'
 			});
-			if (!res.ok) {
-				error = await errText(res);
-				return;
-			}
+			if (!res.ok) throw new Error(await errText(res));
 			await loadQueueItems(accountId);
 			if (action === 'requeue') await loadAccounts();
-		} catch {
-			/* ignore */
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		}
 	}
 
 	// Per-connection poll interval, edited in minutes (0 = instance default).
-	async function saveConfig(id: string, minutes: number) {
+	// The input is uncontrolled: on failure it goes back to the stored value.
+	async function saveConfig(id: string, minutes: number, input: HTMLInputElement) {
+		error = null;
 		try {
-			const res = await fetch(`/api/accounts/${id}/config`, {
-				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ poll_interval_seconds: Math.max(0, Math.round(minutes * 60)) })
-			});
-			if (res.ok) {
-				savedCfg = { ...savedCfg, [id]: true };
-				await loadAccounts();
-				setTimeout(() => (savedCfg = { ...savedCfg, [id]: false }), 1500);
-			}
-		} catch {
-			/* ignore */
+			await ensureOk(
+				await fetch(`/api/accounts/${id}/config`, {
+					method: 'PUT',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ poll_interval_seconds: Math.max(0, Math.round(minutes * 60)) })
+				})
+			);
+			savedCfg = { ...savedCfg, [id]: true };
+			await loadAccounts();
+			setTimeout(() => (savedCfg = { ...savedCfg, [id]: false }), 1500);
+		} catch (e) {
+			const stored = accounts.find((a) => a.id === id)?.poll_interval_seconds ?? 0;
+			input.value = String(stored ? Math.round(stored / 60) : 0);
+			error = failureText(loadFailure(e));
 		}
 	}
 
-	// Suspend/resume automatic imports for one account (#93).
-	async function toggleAutoImport(id: string, enabled: boolean) {
+	// Suspend/resume automatic imports for one account (#93). The checkbox has
+	// already flipped: undo that if the change didn't happen.
+	async function toggleAutoImport(id: string, enabled: boolean, input: HTMLInputElement) {
+		error = null;
 		try {
-			const res = await fetch(`/api/accounts/${id}/auto-import`, {
-				method: 'PUT',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ enabled })
-			});
-			if (res.ok) await loadAccounts();
-		} catch {
-			/* ignore */
+			await ensureOk(
+				await fetch(`/api/accounts/${id}/auto-import`, {
+					method: 'PUT',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({ enabled })
+				})
+			);
+			await loadAccounts();
+		} catch (e) {
+			input.checked = !enabled;
+			error = failureText(loadFailure(e));
 		}
 	}
 
@@ -230,17 +245,17 @@
 	async function reparseOutOfDate(id: string) {
 		busy = { ...busy, [id]: true };
 		try {
-			const res = await fetch(`/api/accounts/${id}/reparse-out-of-date`, { method: 'POST' });
-			if (!res.ok) {
-				error = (await res.text()).trim() || res.statusText;
-				return;
-			}
+			const res = await ensureOk(
+				await fetch(`/api/accounts/${id}/reparse-out-of-date`, { method: 'POST' })
+			);
 			const b = await res.json();
 			reparsed = {
 				...reparsed,
 				[id]: `${b.queued} queued${b.remaining ? `, ${b.remaining} left` : ''}`
 			};
 			await loadAccounts();
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = { ...busy, [id]: false };
 		}
@@ -262,11 +277,11 @@
 					else await loadAccounts();
 					return;
 				}
-				error = text;
+				error = failureText(loadFailure(new Error(text)));
 			}
 			await loadAccounts();
-		} catch {
-			/* ignore */
+		} catch (e) {
+			error = failureText(loadFailure(e));
 		}
 	}
 
@@ -274,6 +289,9 @@
 	let previews = $state<Record<string, Preview>>({});
 	let busy = $state<Record<string, boolean>>({});
 	let error = $state<string | null>(null);
+	// Only the first load's failure shows; a failed poll keeps the last good data.
+	let failure = $state<LoadFailure | null>(null);
+	let loaded = false;
 	let poll: ReturnType<typeof setInterval> | null = null;
 	// Instance-wide reconcile cadence, so the override setting can spell out
 	// what "0 = instance default" means.
@@ -284,13 +302,16 @@
 
 	async function loadAccounts() {
 		try {
-			const res = await fetch('/api/accounts');
-			if (!res.ok) return; // not connected / not authed
-			const body = await res.json();
+			const body = await fetchJSON<{
+				accounts?: Account[];
+				default_poll_interval_seconds?: number;
+			}>('/api/accounts');
 			accounts = body.accounts ?? [];
 			defaultPollSeconds = body.default_poll_interval_seconds ?? 0;
-		} catch {
-			/* ignore */
+			loaded = true;
+			failure = null;
+		} catch (e) {
+			if (!loaded) failure = loadFailure(e);
 		}
 	}
 
@@ -321,7 +342,7 @@
 			}
 			previews = { ...previews, [id]: await res.json() };
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = { ...busy, [id]: false };
 		}
@@ -354,7 +375,7 @@
 			importOpen = { ...importOpen, [id]: false };
 			await loadAccounts();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = { ...busy, [id]: false };
 		}
@@ -383,7 +404,7 @@
 			notice =
 				'Health import queued (last 30 days) — data appears under Health as the worker processes it.';
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = { ...busy, [id]: false };
 		}
@@ -400,7 +421,7 @@
 			if (!res.ok) throw new Error(await errText(res));
 			notice = m.gear_sync_queued();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = { ...busy, [id]: false };
 		}
@@ -425,7 +446,7 @@
 			previews = rest;
 			await loadAccounts();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			busy = { ...busy, [id]: false };
 		}
@@ -658,7 +679,11 @@
 
 					{#if historyOpen[a.id]}
 						<div class="mt-3 rounded border border-zinc-800 bg-zinc-950/40 px-3 py-2 text-xs">
-							{#if (history[a.id] ?? []).length === 0}
+							{#if historyFailure[a.id]}
+								<LoadError failure={historyFailure[a.id]!} inline />
+							{:else if !history[a.id]}
+								<p class="text-zinc-500">Loading…</p>
+							{:else if (history[a.id] ?? []).length === 0}
 								<p class="text-zinc-500">No import history yet.</p>
 							{:else}
 								<ul class="space-y-1">
@@ -729,7 +754,11 @@
 									</button>
 								</div>
 							</div>
-							{#if (queueItems[a.id] ?? []).length === 0}
+							{#if queueFailure[a.id]}
+								<LoadError failure={queueFailure[a.id]!} inline />
+							{:else if !queueItems[a.id]}
+								<p class="text-zinc-500">Loading…</p>
+							{:else if (queueItems[a.id] ?? []).length === 0}
 								<p class="text-zinc-500">
 									{queueShowAll[a.id]
 										? 'Queue is empty.'
@@ -835,7 +864,7 @@
 								min="0"
 								step="5"
 								value={a.poll_interval_seconds ? Math.round(a.poll_interval_seconds / 60) : 0}
-								onchange={(e) => saveConfig(a.id, Number(e.currentTarget.value))}
+								onchange={(e) => saveConfig(a.id, Number(e.currentTarget.value), e.currentTarget)}
 								class="w-20 rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-zinc-200 focus:border-accent-400 focus:outline-none"
 							/>
 							<span class="text-zinc-400">minutes</span>
@@ -848,7 +877,7 @@
 								<input
 									type="checkbox"
 									checked={a.auto_import_enabled}
-									onchange={(e) => toggleAutoImport(a.id, e.currentTarget.checked)}
+									onchange={(e) => toggleAutoImport(a.id, e.currentTarget.checked, e.currentTarget)}
 								/>
 								Auto-import
 							</label>
@@ -950,4 +979,6 @@
 			{/each}
 		</ul>
 	</section>
+{:else if failure}
+	<LoadError {failure} inline />
 {/if}

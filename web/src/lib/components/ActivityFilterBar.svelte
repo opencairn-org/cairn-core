@@ -32,7 +32,8 @@
 		try {
 			gear = (await clients.gear.listGear({ includeRetired: true })).gear.map(gearToView);
 		} catch {
-			/* filter bar works without gear */
+			/* optional chip row: every other filter still works, and nothing
+			   claims "no gear" — the row is just absent */
 		}
 	});
 	const gearChips = $derived(gear.filter((g) => !g.retired || g.id === filter.gearId));

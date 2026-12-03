@@ -15,6 +15,7 @@ import {
 } from '#lib/proto/cairn/v1/activity_pb.js';
 import { enumName, protoDurationToSeconds, protoTimestampToISO } from '#lib/proto-helpers.js';
 import { gearToView, type GearView } from '#lib/gear.js';
+import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 import type { LayoutLoad } from './$types';
 
 export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
@@ -36,7 +37,8 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 		if (err instanceof ConnectError && err.code === Code.NotFound) {
 			error(404, 'Activity not found');
 		}
-		error(500, (err as Error).message);
+		// Unexpected: +error.svelte tells an outage from a real failure.
+		throw err;
 	}
 
 	if (!activity) {
@@ -45,16 +47,20 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 
 	// Streams and best-efforts are independent — run them in parallel.
 	const a = activity;
-	const [streamResult, bestEfforts, gear] = await Promise.all([
+	const [streamResult, bestEffortsResult, gear] = await Promise.all([
 		loadStream(clients, a),
+		// A failure is flagged, so the page doesn't read it as "no best efforts".
 		clients.activity
 			.listBestEfforts({ activityId: a.id })
-			.then((res) => res.efforts.map(bestEffortToView))
-			.catch((err) => {
+			.then((res) => ({
+				efforts: res.efforts.map(bestEffortToView),
+				failure: null as LoadFailure | null
+			}))
+			.catch((err: unknown) => {
 				console.warn('ListBestEfforts failed', err);
-				return [] as BestEffortView[];
+				return { efforts: [] as BestEffortView[], failure: loadFailure(err) };
 			}),
-		// For the "gear not set" prompt; failure just hides it.
+		// For the "gear not set" prompt, an optional nudge; failure just hides it.
 		clients.gear
 			.listGear({ includeRetired: false })
 			.then((res) => res.gear.map(gearToView))
@@ -81,7 +87,8 @@ export const load: LayoutLoad = async ({ fetch, url, params, parent }) => {
 		//   'absent' — no primary stream source at all (nothing to load)
 		//   'error'  — the stream request failed (offer a retry)
 		streamStatus: streamResult.status,
-		bestEfforts,
+		bestEfforts: bestEffortsResult.efforts,
+		bestEffortsFailure: bestEffortsResult.failure,
 		gear
 	};
 };
@@ -119,8 +126,9 @@ export interface ChannelProvenance {
 
 // loadMergedStream fetches the per-channel-merged, aligned stream
 // (GET /api/activities/{id}/merged-stream) and projects it into the same
-// ActivityStreamView the charts consume. Returns a null stream on any failure
-// (the caller falls back to the single primary stream). Map fields
+// ActivityStreamView the charts consume. Returns a null stream on any failure:
+// the charts fall back to the single primary stream, so the user still sees
+// real data and nothing reads as missing. Map fields
 // (coordinates/track) are left empty — the map renders from the primary source.
 async function loadMergedStream(
 	fetch: typeof globalThis.fetch,

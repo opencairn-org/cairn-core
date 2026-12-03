@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDate } from '#lib/format.js';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
+	import LoadError from '#lib/components/LoadError.svelte';
 
 	type Webhook = {
 		id: string;
@@ -36,14 +39,29 @@
 	let error = $state<string | null>(null);
 	let newSecret = $state<string | null>(null);
 	let testMsg = $state<Record<string, string>>({});
+	// A failed list must not read as "no webhooks".
+	let failure = $state<LoadFailure | null>(null);
 
 	async function load() {
 		try {
-			const res = await fetch('/api/notifications/webhooks');
-			if (res.ok) hooks = (await res.json()).webhooks ?? [];
-		} catch {
-			/* ignore */
+			hooks =
+				(await fetchJSON<{ webhooks?: Webhook[] }>('/api/notifications/webhooks')).webhooks ?? [];
+			failure = null;
+		} catch (e) {
+			failure = loadFailure(e);
 		}
+	}
+
+	// Runs a row action; its failure lands in the shared error slot.
+	async function act(fn: () => Promise<void>) {
+		error = null;
+		try {
+			await fn();
+		} catch (e) {
+			error = failureText(loadFailure(e));
+			return;
+		}
+		await load();
 	}
 	onMount(load);
 
@@ -72,61 +90,76 @@
 					min_severity: minSeverity
 				})
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			newSecret = (await res.json()).secret;
 			name = '';
 			url = '';
 			selectedTypes = [];
 			await load();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			creating = false;
 		}
 	}
 
-	async function toggleEnabled(h: Webhook) {
-		await fetch(`/api/notifications/webhooks/${h.id}`, {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				name: h.name,
-				url: h.url,
-				event_types: h.event_types,
-				min_severity: h.min_severity,
-				enabled: !h.enabled && !h.auto_disabled ? true : !h.enabled
-			})
+	function toggleEnabled(h: Webhook) {
+		return act(async () => {
+			await ensureOk(
+				await fetch(`/api/notifications/webhooks/${h.id}`, {
+					method: 'PUT',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						name: h.name,
+						url: h.url,
+						event_types: h.event_types,
+						min_severity: h.min_severity,
+						enabled: !h.enabled && !h.auto_disabled ? true : !h.enabled
+					})
+				})
+			);
 		});
-		await load();
 	}
 
-	async function reenable(h: Webhook) {
-		await fetch(`/api/notifications/webhooks/${h.id}`, {
-			method: 'PUT',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				name: h.name,
-				url: h.url,
-				event_types: h.event_types,
-				min_severity: h.min_severity,
-				enabled: true
-			})
+	function reenable(h: Webhook) {
+		return act(async () => {
+			await ensureOk(
+				await fetch(`/api/notifications/webhooks/${h.id}`, {
+					method: 'PUT',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify({
+						name: h.name,
+						url: h.url,
+						event_types: h.event_types,
+						min_severity: h.min_severity,
+						enabled: true
+					})
+				})
+			);
 		});
-		await load();
 	}
 
 	async function rotate(h: Webhook) {
-		const res = await fetch(`/api/notifications/webhooks/${h.id}/rotate-secret`, {
-			method: 'POST'
-		});
-		if (res.ok) newSecret = (await res.json()).secret;
+		error = null;
+		try {
+			const body = await fetchJSON<{ secret: string }>(
+				`/api/notifications/webhooks/${h.id}/rotate-secret`,
+				{ method: 'POST' }
+			);
+			newSecret = body.secret;
+		} catch (e) {
+			error = failureText(loadFailure(e));
+		}
 	}
 
 	async function test(h: Webhook) {
 		testMsg = { ...testMsg, [h.id]: 'sending…' };
 		try {
-			const res = await fetch(`/api/notifications/webhooks/${h.id}/test`, { method: 'POST' });
-			const body = await res.json();
+			const body = await fetchJSON<{
+				delivered: boolean;
+				last_status_code: number;
+				last_error: string;
+			}>(`/api/notifications/webhooks/${h.id}/test`, { method: 'POST' });
 			testMsg = {
 				...testMsg,
 				[h.id]: body.delivered
@@ -134,15 +167,16 @@
 					: `failed: ${body.last_error || body.last_status_code || 'no response'}`
 			};
 		} catch (e) {
-			testMsg = { ...testMsg, [h.id]: (e as Error).message };
+			testMsg = { ...testMsg, [h.id]: failureText(loadFailure(e)) };
 		}
 		await load();
 	}
 
 	async function remove(h: Webhook) {
 		if (!confirm(`Delete webhook "${h.name}"?`)) return;
-		await fetch(`/api/notifications/webhooks/${h.id}`, { method: 'DELETE' });
-		await load();
+		await act(async () => {
+			await ensureOk(await fetch(`/api/notifications/webhooks/${h.id}`, { method: 'DELETE' }));
+		});
 	}
 
 	function typeLabel(v: number): string {
@@ -243,7 +277,9 @@
 		</div>
 	{/if}
 
-	{#if hooks.length > 0}
+	{#if failure}
+		<LoadError {failure} inline />
+	{:else if hooks.length > 0}
 		<ul class="divide-y divide-zinc-800 rounded border border-zinc-800">
 			{#each hooks as h (h.id)}
 				<li class="px-3 py-2.5 text-xs">

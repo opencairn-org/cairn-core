@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDistance, formatDuration, formatDateOnly } from '#lib/format.js';
+	import LoadError from '#lib/components/LoadError.svelte';
+	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { fetchJSON } from '#lib/http.js';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -34,15 +37,13 @@
 	};
 
 	let payload = $state<Payload | null>(null);
-	let loadError = $state<string | null>(null);
+	let failure = $state<LoadFailure | null>(null);
 
 	onMount(async () => {
 		try {
-			const res = await fetch(`/api/activities/${a.id}/similar`);
-			if (!res.ok) throw new Error((await res.text()).trim());
-			payload = await res.json();
+			payload = await fetchJSON<Payload>(`/api/activities/${a.id}/similar`);
 		} catch (e) {
-			loadError = (e as Error).message;
+			failure = loadFailure(e);
 		}
 	});
 
@@ -102,10 +103,8 @@
 		</p>
 	</header>
 
-	{#if loadError}
-		<div class="rounded-lg border border-red-900/50 bg-red-950/30 p-4 text-sm text-red-300">
-			{loadError}
-		</div>
+	{#if failure}
+		<LoadError {failure} />
 	{:else if payload && payload.summary.count > 1}
 		<dl class="grid grid-cols-2 gap-4 sm:grid-cols-4">
 			{#each [{ label: 'Times on this route', value: String(payload.summary.count) }, { label: 'This effort ranks', value: `#${payload.summary.current_rank} of ${payload.summary.count}` }, { label: 'Your best', value: formatDuration(payload.summary.best_moving_s) }, { label: 'This effort', value: formatDuration(payload.summary.current_moving_s) }] as c (c.label)}

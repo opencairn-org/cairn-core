@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { formatDate } from '#lib/format.js';
+	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
+	import { ensureOk, fetchJSON } from '#lib/http.js';
+	import LoadError from '#lib/components/LoadError.svelte';
 
 	type Token = {
 		id: string;
@@ -18,13 +21,15 @@
 	let creating = $state(false);
 	let error = $state<string | null>(null);
 	let newToken = $state<string | null>(null);
+	// A failed list must not read as "no tokens".
+	let failure = $state<LoadFailure | null>(null);
 
 	async function load() {
 		try {
-			const res = await fetch('/api/pats');
-			if (res.ok) tokens = (await res.json()).tokens ?? [];
-		} catch {
-			/* ignore */
+			tokens = (await fetchJSON<{ tokens?: Token[] }>('/api/pats')).tokens ?? [];
+			failure = null;
+		} catch (e) {
+			failure = loadFailure(e);
 		}
 	}
 	onMount(load);
@@ -43,19 +48,25 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ name: name.trim(), expires_in_days: expiresDays })
 			});
-			if (!res.ok) throw new Error((await res.text()).trim());
+			await ensureOk(res);
 			newToken = (await res.json()).token;
 			name = '';
 			await load();
 		} catch (e) {
-			error = (e as Error).message;
+			error = failureText(loadFailure(e));
 		} finally {
 			creating = false;
 		}
 	}
 
 	async function revoke(id: string) {
-		await fetch(`/api/pats/${id}`, { method: 'DELETE' });
+		error = null;
+		try {
+			await ensureOk(await fetch(`/api/pats/${id}`, { method: 'DELETE' }));
+		} catch (e) {
+			error = failureText(loadFailure(e));
+			return;
+		}
 		await load();
 	}
 
@@ -129,7 +140,9 @@
 		</div>
 	{/if}
 
-	{#if tokens.length > 0}
+	{#if failure}
+		<LoadError {failure} inline />
+	{:else if tokens.length > 0}
 		<ul class="divide-y divide-zinc-800 rounded border border-zinc-800">
 			{#each tokens as t (t.id)}
 				<li class="flex items-center justify-between gap-4 px-3 py-2 text-xs max-md:flex-wrap">
