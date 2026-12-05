@@ -6,6 +6,13 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+- Cleared the moderate and low Dependabot findings in the web build tooling
+  (#294): `glob` pinned to ^14.0.6 and `minimatch` to ^11.0.10 with npm
+  overrides, since `license-checker-rseidelsohn` pins an `@npmcli/arborist`
+  that holds unpatched `glob` 13 and `minimatch` 10. Neither package ships in
+  the image.
+
 ## [0.7.5] — 2026-12-03
 
 Drop-in for 0.7.4: no migration, no change to the configuration. The web app
