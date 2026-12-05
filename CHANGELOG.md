@@ -6,6 +6,13 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `make` targets work when a version manager such as mise or asdf exports
+  `GOROOT` for a different Go than the toolchain in `go.mod`. Since 0.7.5 put
+  that toolchain first on `PATH`, `make lint` and the pre-push `make check`
+  failed there with `compile: version … does not match`. The Makefile now
+  exports the toolchain's `GOROOT`.
+
 ### Security
 - Cleared the moderate and low Dependabot findings in the web build tooling
   (#294): `glob` pinned to ^14.0.6 and `minimatch` to ^11.0.10 with npm
