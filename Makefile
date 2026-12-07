@@ -49,7 +49,7 @@ MUTATION_MIN ?= 55
 FLEETLINT_VERSION     ?= v0.11.1
 # Proto toolchain; keep in step with docker/Dockerfile.build-base.
 # renovate: datasource=go depName=github.com/bufbuild/buf
-BUF_VERSION           ?= v1.75.0
+BUF_VERSION           ?= v1.76.0
 # renovate: datasource=go depName=google.golang.org/protobuf
 PROTOC_GEN_GO_VERSION ?= v1.36.12
 # renovate: datasource=go depName=connectrpc.com/connect/v2
