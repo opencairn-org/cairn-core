@@ -17,6 +17,9 @@ GO        ?= go
 GO_ROOT := $(shell $(GO) env GOROOT)
 GO_BIN    := $(or $(shell $(GO) env GOBIN),$(shell $(GO) env GOPATH)/bin)
 export PATH := $(GO_ROOT)/bin:$(GO_BIN):$(PATH)
+# Pin GOROOT to that toolchain: version managers (mise, asdf) export their own Go's, and tools like
+# go-licenses and golangci-lint would otherwise load a mismatched stdlib
+export GOROOT := $(GO_ROOT)
 LOAD_DEV_ENV = set -a; if [ -f dev.env ]; then . ./dev.env; fi; set +a
 BUF       ?= buf
 BIN_DIR   := bin
@@ -117,10 +120,9 @@ cover: web-cover ## coverage gates: Go total (gen/ excluded) >= COVER_MIN (with 
 	echo "coverage $$total% (minimum $$min%)"
 	if [ "$${total%.*}" -lt "$$min" ]; then echo "coverage below $$min%"; exit 1; fi
 
-# go-licenses spots stdlib packages by GOROOT; pass the active toolchain's, not the one it was built with
 audit: web-audit ## vulnerabilities, licenses, tidy module graph, secrets
 	govulncheck $(PKGS)
-	GOROOT="$(GO_ROOT)" go-licenses check $(PKGS) --ignore github.com/opencairn-org/cairn-core --allowed_licenses=$(LICENSES)
+	go-licenses check $(PKGS) --ignore github.com/opencairn-org/cairn-core --allowed_licenses=$(LICENSES)
 	$(GO) mod tidy -diff
 	gitleaks git --no-banner --redact .
 
