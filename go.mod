@@ -28,7 +28,7 @@ require (
 	//
 	// Versions are the latest stable as of May 2026.
 	github.com/nats-io/nats.go v1.56.0
-	github.com/nats-io/nkeys v0.4.17
+	github.com/nats-io/nkeys v0.4.18
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/spf13/cobra v1.10.2
 	github.com/vgarvardt/pgx-google-uuid/v5 v5.6.0
@@ -42,7 +42,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/aws/smithy-go v1.28.13
 	github.com/bbrks/go-blurhash v1.2.0
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/go-webauthn/webauthn v0.18.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
