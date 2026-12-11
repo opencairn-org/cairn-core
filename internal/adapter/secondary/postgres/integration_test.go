@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/opencairn-org/cairn-core/internal/db"
+	"github.com/opencairn-org/cairn-core/internal/db/dbtest"
 	"github.com/opencairn-org/cairn-core/internal/domain"
 )
 
@@ -41,8 +42,8 @@ func requirePool(t *testing.T) (context.Context, *pgxpool.Pool) {
 	}
 	t.Cleanup(pool.Close)
 
-	if _, err := db.MigrateUp(ctx, pool); err != nil {
-		t.Fatalf("migrate up: %v", err)
+	if err := dbtest.MigrateUp(ctx, pool); err != nil {
+		t.Fatal(err)
 	}
 	return ctx, pool
 }

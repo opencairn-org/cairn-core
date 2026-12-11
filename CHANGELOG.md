@@ -6,6 +6,14 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- `make test-integration` passes on a fresh test database. `go test` runs
+  packages in parallel, and the ones sharing `CAIRN_TEST_DATABASE_URL` applied
+  the first migrations at the same time, failing with `duplicate key value
+  violates unique constraint "pg_extension_name_index"` and similar until the
+  schema existed. The test helpers now migrate under a Postgres advisory lock,
+  so any `go test -tags integration` invocation is safe.
+
 ## [0.7.6] — 2026-12-11
 
 Drop-in for 0.7.5: no migration, no change to the configuration. Built with
