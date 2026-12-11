@@ -6,6 +6,14 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.6] — 2026-12-11
+
+Drop-in for 0.7.5: no migration, no change to the configuration. Built with
+Go 1.27.5, which fixes six standard-library vulnerabilities. Editing a Garmin
+connection's email now updates its account as well; together with Garmin
+worker 0.7.2, the corrected login is used without a worker restart. Thanks to
+@ccronemberger for the report (#299).
+
 ### Fixed
 - `make` targets work when a version manager such as mise or asdf exports
   `GOROOT` for a different Go than the toolchain in `go.mod`. Since 0.7.5 put
@@ -20,10 +28,14 @@ All notable changes to Cairn are documented here. The format follows
 
 ### Security
 - Cleared the moderate and low Dependabot findings in the web build tooling
-  (#294): `glob` pinned to ^14.0.6 and `minimatch` to ^11.0.10 with npm
+  (#294, #295): `glob` pinned to ^15.0.0 and `minimatch` to ^11.0.10 with npm
   overrides, since `license-checker-rseidelsohn` pins an `@npmcli/arborist`
   that holds unpatched `glob` 13 and `minimatch` 10. Neither package ships in
   the image.
+- Built with Go 1.27.5 (#310), which fixes GO-2026-7037, -7038, -7039, -7049,
+  -7051 and -7052 in `net/http`, `mime/multipart` and `encoding/json`:
+  excessive allocations or CPU from crafted form, media-type and IDNA input,
+  and an HTTPS-proxy connection-pooling flaw in the HTTP client.
 
 ## [0.7.5] — 2026-12-03
 
