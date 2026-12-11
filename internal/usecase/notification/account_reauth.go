@@ -21,10 +21,10 @@ import (
 // the creator side for NotificationTypeExternalAccountRefreshFailed (which
 // defaults email-ON, since it's actionable).
 //
-// Coalescing: DedupKey = "account_reauth:<accountID>" with no date component,
-// so repeated failures within the repo's 24h coalescing window fold into one
-// notification (coalesce_count++) rather than spamming; after 24h a fresh
-// reminder lands until the user fixes it.
+// The event is published only when the account turns auth_invalid, so one
+// notification per breakage. DedupKey = "account_reauth:<accountID>" with no
+// date component still folds JetStream redeliveries within the repo's 24h
+// coalescing window into one.
 type NotifyAccountNeedsReauth struct {
 	accounts      port.ExternalAccountRepo
 	notifications port.NotificationRepo

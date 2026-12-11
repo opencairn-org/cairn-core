@@ -222,7 +222,8 @@ func (c *Connections) Own(ctx context.Context, userID domain.UserID, id domain.C
 
 // Update changes an owned connection's label and credentials; an empty
 // clientID or secret keeps the stored one. A credential provider's account
-// is keyed by the login, so a changed login renames it too (#299).
+// is keyed by the login, so a changed login renames it too (#299), and new
+// credentials clear an auth_invalid flag.
 func (c *Connections) Update(ctx context.Context, conn domain.UserProviderConfig, label, clientID, secret string) error {
 	err := c.update(ctx, conn, label, clientID, secret)
 	var ae *port.ActionError
@@ -239,23 +240,33 @@ func (c *Connections) update(ctx context.Context, conn domain.UserProviderConfig
 		conn.ClientID = id
 	}
 	conn.ClientSecret = strings.TrimSpace(secret)
-	if conn.ClientID == oldLogin || c.Accounts == nil {
+	loginChanged := conn.ClientID != oldLogin
+	if c.Accounts == nil || (!loginChanged && conn.ClientSecret == "") {
 		return c.Configs.Update(ctx, conn)
 	}
 	p, err := c.provider(ctx, conn.Provider)
-	if errors.Is(err, ErrUnknownProvider) {
+	switch {
+	case errors.Is(err, ErrUnknownProvider) && !loginChanged:
+		return c.Configs.Update(ctx, conn)
+	case errors.Is(err, ErrUnknownProvider):
 		return invalid("unknown provider")
-	}
-	if err != nil {
+	case err != nil:
 		return fmt.Errorf("load provider: %w", err)
 	}
-	// OAuth accounts carry the provider's own user id, not the app's client_id.
+	// OAuth accounts carry the provider's own user id, not the app's client_id,
+	// and only a reconnect replaces their token.
 	if p.OAuth() {
 		return c.Configs.Update(ctx, conn)
 	}
-	return c.inTx(ctx, func(ctx context.Context) error {
-		// Accounts first: a login collision fails before anything is written,
-		// even without a transaction.
+	return c.inTx(ctx, func(ctx context.Context) error { return c.saveCredentials(ctx, p, conn, loginChanged) })
+}
+
+// saveCredentials stores a credential connection's new login or secret and
+// brings its accounts in step.
+func (c *Connections) saveCredentials(ctx context.Context, p domain.ProviderMeta, conn domain.UserProviderConfig, loginChanged bool) error {
+	// Accounts first: a login collision fails before anything is written,
+	// even without a transaction.
+	if loginChanged {
 		if err := c.Accounts.RenameConnectionAccounts(ctx, conn.UserID, conn.Provider, conn.ID, conn.ClientID, conn.ClientID); err != nil {
 			// The clash may be an orphan whose connection was deleted.
 			if errors.Is(err, domain.ErrUnique) {
@@ -267,8 +278,32 @@ func (c *Connections) update(ctx context.Context, conn domain.UserProviderConfig
 			}
 			return fmt.Errorf("rename connection accounts: %w", err)
 		}
-		return c.Configs.Update(ctx, conn)
-	})
+	}
+	if err := c.Configs.Update(ctx, conn); err != nil {
+		return err
+	}
+	return c.reactivate(ctx, conn)
+}
+
+// reactivate returns the connection's auth_invalid accounts to active, so
+// workers try the new credentials. A failed lookup fails the edit: saving
+// the password while the account stays flagged would look like success.
+func (c *Connections) reactivate(ctx context.Context, conn domain.UserProviderConfig) error {
+	accts, err := c.Accounts.ListAccountsForUser(ctx, conn.UserID)
+	if err != nil {
+		return fmt.Errorf("list accounts to reactivate: %w", err)
+	}
+	for _, a := range accts {
+		if a.Provider != conn.Provider || a.ConnectionID == nil || *a.ConnectionID != conn.ID ||
+			a.Status != domain.ExternalAccountStatusAuthInvalid {
+			continue
+		}
+		if err := c.Accounts.UpdateStatus(ctx, a.ID, domain.ExternalAccountStatusActive, ""); err != nil {
+			return fmt.Errorf("reactivate account %s: %w", a.ID, err)
+		}
+		c.Log.Info("account reactivated by new credentials", "account_id", a.ID, "connection_id", conn.ID)
+	}
+	return nil
 }
 
 func (c *Connections) inTx(ctx context.Context, fn func(context.Context) error) error {

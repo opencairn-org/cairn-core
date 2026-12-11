@@ -30,7 +30,8 @@ func NewOAuthTokenRepo(pool *pgxpool.Pool, secrets *auth.SecretBox) *OAuthTokenR
 }
 
 // GetToken returns the decrypted token state. Returns ErrTokenAccountNotFound
-// when the account is unknown OR is in needs_reauth status.
+// when the account is unknown or has no token, ErrTokenNeedsReauth when it
+// is flagged auth_invalid.
 func (r *OAuthTokenRepo) GetToken(
 	ctx context.Context,
 	accountID domain.ExternalAccountID,
@@ -58,8 +59,8 @@ func (r *OAuthTokenRepo) GetToken(
 		return port.TokenState{}, fmt.Errorf("get oauth token %s: %w", accountID, err)
 	}
 
-	if status == "needs_reauth" || status == "revoked" {
-		return port.TokenState{}, port.ErrTokenAccountNotFound
+	if status == string(domain.ExternalAccountStatusAuthInvalid) {
+		return port.TokenState{}, port.ErrTokenNeedsReauth
 	}
 	if len(accessEnc) == 0 {
 		// No token stored yet — initial OAuth not completed.
@@ -130,6 +131,7 @@ func (r *OAuthTokenRepo) StoreToken(
 		        refresh_token_encrypted  = COALESCE($3, refresh_token_encrypted),
 		        access_token_expires_at  = $4,
 		        granted_scopes           = CASE WHEN $5::text[] IS NOT NULL THEN $5::text[] ELSE granted_scopes END,
+		        token_stored_at          = now(),
 		        updated_at               = now()
 		  WHERE id = $1
 		    AND (
@@ -187,6 +189,7 @@ func (r *OAuthTokenRepo) ReplaceToken(
 		        refresh_token_encrypted  = COALESCE($3, refresh_token_encrypted),
 		        access_token_expires_at  = $4,
 		        granted_scopes           = CASE WHEN $5::text[] IS NOT NULL THEN $5::text[] ELSE granted_scopes END,
+		        token_stored_at          = now(),
 		        updated_at               = now()
 		  WHERE id = $1`,
 		accountID.UUID(),
@@ -221,39 +224,50 @@ func (r *OAuthTokenRepo) encryptToken(accountID domain.ExternalAccountID, st por
 	return access, refresh, nil
 }
 
-// MarkNeedsReauth flips status='needs_reauth' and stamps the reason.
-// The caller (usecase layer) publishes the needs_reauth event; this
-// adapter is just the DB write.
+// MarkNeedsReauth flips status to auth_invalid and stamps the reason; a
+// re-link (CreateAccount) or credential edit clears it. A stale report (see
+// port.OAuthTokenRepo) changes nothing. The caller (usecase layer) publishes
+// the needs_reauth event; this adapter is just the DB write.
 func (r *OAuthTokenRepo) MarkNeedsReauth(
 	ctx context.Context,
 	accountID domain.ExternalAccountID,
-	reason string,
-) error {
+	in port.NeedsReauthInput,
+) (bool, error) {
 	db := dbtx(ctx, r.pool)
+	var prev any
+	if !in.PreviousExpiresAt.IsZero() {
+		prev = in.PreviousExpiresAt
+	}
 	tag, err := db.Exec(ctx,
 		`UPDATE external_accounts
-		    SET status         = 'needs_reauth',
+		    SET status         = $3,
 		        status_reason  = $2,
 		        updated_at     = now()
 		  WHERE id = $1
-		    AND status != 'needs_reauth'`,
-		accountID.UUID(), reason,
+		    AND status != $3
+		    AND (token_stored_at IS NULL OR token_stored_at < now() - make_interval(secs => $4))
+		    AND ($5::timestamptz IS NULL OR access_token_expires_at IS NULL OR access_token_expires_at <= $5)`,
+		accountID.UUID(), in.Reason, string(domain.ExternalAccountStatusAuthInvalid),
+		port.ReauthGrace.Seconds(), prev,
 	)
 	if err != nil {
-		return fmt.Errorf("mark needs_reauth %s: %w", accountID, err)
+		return false, fmt.Errorf("mark needs_reauth %s: %w", accountID, err)
 	}
-	if tag.RowsAffected() == 0 {
-		// Either already-marked (idempotent no-op) or missing.
-		var exists bool
-		_ = db.QueryRow(ctx,
-			`SELECT EXISTS(SELECT 1 FROM external_accounts WHERE id = $1)`,
-			accountID.UUID(),
-		).Scan(&exists)
-		if !exists {
-			return port.ErrTokenAccountNotFound
-		}
+	if tag.RowsAffected() > 0 {
+		return true, nil
 	}
-	return nil
+	// Already flagged, a stale report, or missing.
+	var exists bool
+	if err := db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM external_accounts WHERE id = $1)`,
+		accountID.UUID(),
+	).Scan(&exists); err != nil {
+		return false, fmt.Errorf("verify account exists: %w", err)
+	}
+	if !exists {
+		return false, port.ErrTokenAccountNotFound
+	}
+	return false, nil
 }
 
 // ---------------------------------------------------------------------------

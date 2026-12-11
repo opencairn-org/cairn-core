@@ -56,7 +56,8 @@ type ImportQueueProcessor interface {
 	RequeueStale(ctx context.Context, olderThan time.Duration, maxAttempts int) (int, int, error)
 
 	// AccountsWithPending lists external_account ids that currently have
-	// pending items — the processor's scan target.
+	// pending items — the processor's scan target. Accounts flagged
+	// auth_invalid are left out until reconnected.
 	AccountsWithPending(ctx context.Context, limit int) ([]domain.ExternalAccountID, error)
 }
 

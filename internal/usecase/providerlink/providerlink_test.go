@@ -42,6 +42,7 @@ type fakeAccounts struct {
 	created    []domain.ExternalAccount
 	failNew    error
 	failRename error
+	failList   error
 }
 
 func (f *fakeAccounts) HeldByOtherUser(_ context.Context, provider, providerAcct string, user domain.UserID) (bool, error) {
@@ -84,8 +85,26 @@ func (f *fakeAccounts) CreateAccount(_ context.Context, a domain.ExternalAccount
 	f.byID[a.ID] = a
 	return a.ID, nil
 }
-func (f *fakeAccounts) ListAccountsForUser(context.Context, domain.UserID) ([]domain.ExternalAccount, error) {
-	return nil, nil
+func (f *fakeAccounts) ListAccountsForUser(_ context.Context, user domain.UserID) ([]domain.ExternalAccount, error) {
+	if f.failList != nil {
+		return nil, f.failList
+	}
+	var out []domain.ExternalAccount
+	for _, a := range f.byID {
+		if a.UserID == user {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+func (f *fakeAccounts) UpdateStatus(_ context.Context, id domain.ExternalAccountID, status domain.ExternalAccountStatus, reason string) error {
+	a, ok := f.byID[id]
+	if !ok {
+		return domain.ErrNotFound
+	}
+	a.Status, a.StatusReason = status, reason
+	f.byID[id] = a
+	return nil
 }
 
 // RenameConnectionAccounts mirrors the unique index on (user, provider,
@@ -172,6 +191,8 @@ type fakeTokens struct {
 	stored      map[domain.ExternalAccountID]port.TokenState
 	flagged     map[domain.ExternalAccountID]string
 	failReplace error
+	// lastReauth is the last report that flagged an account.
+	lastReauth port.NeedsReauthInput
 }
 
 func (f *fakeTokens) GetToken(_ context.Context, id domain.ExternalAccountID) (port.TokenState, error) {
@@ -208,12 +229,18 @@ func (f *fakeTokens) ReplaceToken(_ context.Context, id domain.ExternalAccountID
 	f.stored[id] = st
 	return nil
 }
-func (f *fakeTokens) MarkNeedsReauth(_ context.Context, id domain.ExternalAccountID, reason string) error {
+
+// MarkNeedsReauth reports a transition only for an account not yet flagged.
+func (f *fakeTokens) MarkNeedsReauth(_ context.Context, id domain.ExternalAccountID, in port.NeedsReauthInput) (bool, error) {
 	if f.flagged == nil {
 		f.flagged = map[domain.ExternalAccountID]string{}
 	}
-	f.flagged[id] = reason
-	return nil
+	if _, ok := f.flagged[id]; ok {
+		return false, nil
+	}
+	f.flagged[id] = in.Reason
+	f.lastReauth = in
+	return true, nil
 }
 
 // fakePools is one pool per provider, "main", optionally declaring gear.
@@ -624,8 +651,8 @@ func TestUpdateConnectionLogin(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if a := accts.byID[acctID]; a.DisplayLabel != "kept" || tx.n != 1 {
-		t.Fatalf("unchanged login touched the account: %+v (%d transactions)", a, tx.n)
+	if a := accts.byID[acctID]; a.DisplayLabel != "kept" {
+		t.Fatalf("unchanged login renamed the account: %+v", a)
 	}
 	if cfg := cfgs.byID[id]; cfg.Label != "Renamed" || cfg.ClientSecret != "new-pw" {
 		t.Fatalf("connection %+v", cfg)
@@ -697,6 +724,78 @@ func TestUpdateOAuthConnectionKeepsAccount(t *testing.T) {
 	}
 }
 
+// New credentials clear a credential account's auth_invalid flag; a
+// label-only edit does not.
+func TestUpdateConnectionReactivates(t *testing.T) {
+	ctx := context.Background()
+	c, _, accts, _ := newConnections()
+	user := domain.UserID(uuid.New())
+	id, err := c.Create(ctx, user, NewConnection{Provider: "garmin", ClientID: "me@example.com", ClientSecret: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acctID := accts.created[0].ID
+	flag := func() {
+		a := accts.byID[acctID]
+		a.Status, a.StatusReason = domain.ExternalAccountStatusAuthInvalid, "login_rejected"
+		accts.byID[acctID] = a
+	}
+	update := func(label, login, secret string) {
+		t.Helper()
+		conn, _ := c.Own(ctx, user, id)
+		if err := c.Update(ctx, conn, label, login, secret); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	flag()
+	update("Renamed", "", "")
+	if accts.byID[acctID].Status != domain.ExternalAccountStatusAuthInvalid {
+		t.Fatal("label edit reactivated the account")
+	}
+	update("", "", "new-pw")
+	if a := accts.byID[acctID]; a.Status != domain.ExternalAccountStatusActive || a.StatusReason != "" {
+		t.Fatalf("new password: %q/%q", a.Status, a.StatusReason)
+	}
+	flag()
+	update("", "other@example.com", "")
+	if accts.byID[acctID].Status != domain.ExternalAccountStatusActive {
+		t.Fatal("new login did not reactivate the account")
+	}
+
+	// The flag cannot be checked: the edit fails rather than half-applies.
+	flag()
+	accts.failList = errors.New("db down")
+	conn, _ := c.Own(ctx, user, id)
+	if err := c.Update(ctx, conn, "", "", "newer-pw"); err == nil {
+		t.Fatal("edit succeeded without reactivating")
+	}
+}
+
+// An OAuth account's token is not replaced by new app credentials; only a
+// reconnect clears its flag.
+func TestUpdateOAuthConnectionKeepsFlag(t *testing.T) {
+	ctx := context.Background()
+	c, cfgs, accts, _ := newConnections()
+	user := domain.UserID(uuid.New())
+	strava, _ := c.OAuthProvider(ctx, "strava")
+	id, _ := cfgs.Create(ctx, domain.UserProviderConfig{UserID: user, Provider: "strava", ClientID: "app1"})
+	acctID, err := c.Complete(ctx, user, strava, id, port.CodeExchange{Code: "code"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := accts.byID[acctID]
+	a.Status = domain.ExternalAccountStatusAuthInvalid
+	accts.byID[acctID] = a
+	conn, _ := c.Own(ctx, user, id)
+	if err := c.Update(ctx, conn, "", "app2", "secret2"); err != nil {
+		t.Fatal(err)
+	}
+	if accts.byID[acctID].Status != domain.ExternalAccountStatusAuthInvalid {
+		t.Fatal("app credential edit cleared the oauth account's flag")
+	}
+}
+
 func TestWorkerTokens(t *testing.T) {
 	ctx := context.Background()
 	cfgs, accts, toks, bus := &fakeConfigs{}, &fakeAccounts{}, &fakeTokens{}, &fakeBus{}
@@ -720,14 +819,22 @@ func TestWorkerTokens(t *testing.T) {
 	if err := w.Store(ctx, "garmin", acct.ID, port.StoreTokenInput{State: port.TokenState{AccessToken: "x"}}); !errors.Is(err, ErrWrongProvider) || toks.stored[acct.ID].AccessToken != "at" {
 		t.Fatalf("other provider store: %v %v", err, toks.stored)
 	}
-	if err := w.MarkNeedsReauth(ctx, "garmin", acct.ID, ""); !errors.Is(err, ErrWrongProvider) || len(toks.flagged) != 0 {
+	if err := w.MarkNeedsReauth(ctx, "garmin", acct.ID, port.NeedsReauthInput{}); !errors.Is(err, ErrWrongProvider) || len(toks.flagged) != 0 {
 		t.Fatalf("other provider reauth: %v %v", err, toks.flagged)
 	}
-	if err := w.MarkNeedsReauth(ctx, "strava", acct.ID, ""); err != nil || toks.flagged[acct.ID] != "refresh_failed" {
+	prev := time.Now().Truncate(time.Second)
+	if err := w.MarkNeedsReauth(ctx, "strava", acct.ID, port.NeedsReauthInput{PreviousExpiresAt: prev}); err != nil || toks.flagged[acct.ID] != "refresh_failed" {
 		t.Fatalf("needs reauth: %v %v", err, toks.flagged)
+	}
+	if !toks.lastReauth.PreviousExpiresAt.Equal(prev) {
+		t.Fatalf("previous expiry not passed on: %+v", toks.lastReauth)
 	}
 	if len(bus.sent) != 1 || bus.sent[0] != (published{needsReauthSubject, "reauth:" + acct.ID.String()}) {
 		t.Fatalf("event %v", bus.sent)
+	}
+	// A report that changes nothing announces nothing.
+	if err := w.MarkNeedsReauth(ctx, "strava", acct.ID, port.NeedsReauthInput{Reason: "again"}); err != nil || len(bus.sent) != 1 {
+		t.Fatalf("repeated report: %v, %d events", err, len(bus.sent))
 	}
 	if email, pw, err := w.Login(ctx, "strava", acct.ID); err != nil || email != "cid" || pw != "sec" {
 		t.Fatalf("login: %q %q %v", email, pw, err)
@@ -737,5 +844,10 @@ func TestWorkerTokens(t *testing.T) {
 	}
 	if _, pw, err := w.Login(ctx, "garmin", acct.ID); !errors.Is(err, ErrWrongProvider) || pw != "" {
 		t.Fatalf("other provider login: %q %v", pw, err)
+	}
+	acct.Status = domain.ExternalAccountStatusAuthInvalid
+	accts.byID[acct.ID] = acct
+	if _, pw, err := w.Login(ctx, "strava", acct.ID); !errors.Is(err, ErrNeedsReauth) || pw != "" {
+		t.Fatalf("flagged login: %q %v", pw, err)
 	}
 }

@@ -73,11 +73,15 @@ func (u *Imports) ReapStale(ctx context.Context, log *slog.Logger) {
 }
 
 // DispatchAccount claims what the account has capacity for and publishes
-// fetch jobs, unless the account is rate-limited.
+// fetch jobs, unless the account is rate-limited or needs re-auth.
 func (u *Imports) DispatchAccount(ctx context.Context, log *slog.Logger, id domain.ExternalAccountID) {
 	acct, err := u.Accounts.GetExternalAccount(ctx, id)
 	if err != nil {
 		log.Warn("queue: load account failed", "account_id", id, "error", err)
+		return
+	}
+	// Workers could only Term these; the backlog waits for the reconnect.
+	if acct.Status == domain.ExternalAccountStatusAuthInvalid {
 		return
 	}
 	if domain.RateLimitedNow(acct.RateLimit, time.Now()) {

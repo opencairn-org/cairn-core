@@ -46,9 +46,14 @@ type fakeTokens struct {
 	port.OAuthTokenRepo
 	stored  map[domain.ExternalAccountID]port.TokenState
 	flagged map[domain.ExternalAccountID]string
+	// lastReauth is the last report that flagged an account.
+	lastReauth port.NeedsReauthInput
 }
 
 func (f *fakeTokens) GetToken(_ context.Context, id domain.ExternalAccountID) (port.TokenState, error) {
+	if _, ok := f.flagged[id]; ok {
+		return port.TokenState{}, port.ErrTokenNeedsReauth
+	}
 	st, ok := f.stored[id]
 	if !ok {
 		return st, port.ErrTokenAccountNotFound
@@ -61,9 +66,17 @@ func (f *fakeTokens) StoreToken(_ context.Context, id domain.ExternalAccountID, 
 	return nil
 }
 
-func (f *fakeTokens) MarkNeedsReauth(_ context.Context, id domain.ExternalAccountID, reason string) error {
-	f.flagged[id] = reason
-	return nil
+// MarkNeedsReauth reports a transition only for an account not yet flagged.
+func (f *fakeTokens) MarkNeedsReauth(_ context.Context, id domain.ExternalAccountID, in port.NeedsReauthInput) (bool, error) {
+	if f.flagged == nil {
+		f.flagged = map[domain.ExternalAccountID]string{}
+	}
+	if _, ok := f.flagged[id]; ok {
+		return false, nil
+	}
+	f.flagged[id] = in.Reason
+	f.lastReauth = in
+	return true, nil
 }
 
 func request(t *testing.T, bus *inmem.Bus, subject string, req any) map[string]any {
@@ -128,6 +141,16 @@ func TestResponders_ProviderScope(t *testing.T) {
 	}
 	if _, flagged := toks.flagged[strava.ID]; flagged {
 		t.Fatal("foreign provider needs_reauth must not flag")
+	}
+
+	prev := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	got = request(t, bus, "cairn.tokens.strava.needs_reauth", map[string]any{"account_id": strava.ID.String(), "reason": "invalid_grant", "previous_expires_at": prev})
+	if got["ok"] != true || toks.flagged[strava.ID] != "invalid_grant" || !toks.lastReauth.PreviousExpiresAt.Equal(prev) {
+		t.Fatalf("own provider needs_reauth: %v %+v", got, toks.lastReauth)
+	}
+	// A flagged account's token read says why it is refused.
+	if got = request(t, bus, "cairn.tokens.strava.get", map[string]any{"account_id": strava.ID.String()}); got["error"] != "needs_reauth" || got["access_token"] != nil {
+		t.Fatalf("flagged get: %v", got)
 	}
 
 	got = request(t, bus, "cairn.creds.garmin.get", map[string]any{"account_id": garmin.ID.String()})
