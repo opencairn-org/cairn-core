@@ -12,6 +12,7 @@ import (
 
 	"github.com/opencairn-org/cairn-core/internal/adapter/secondary/postgres"
 	"github.com/opencairn-org/cairn-core/internal/db"
+	"github.com/opencairn-org/cairn-core/internal/db/dbtest"
 	"github.com/opencairn-org/cairn-core/internal/domain"
 	dmatch "github.com/opencairn-org/cairn-core/internal/domain/match"
 	"github.com/opencairn-org/cairn-core/internal/usecase/activity"
@@ -39,8 +40,8 @@ func newPGDuplicateFixture(t *testing.T) pgDuplicateFixture {
 		t.Fatalf("open test db: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := db.MigrateUp(ctx, pool); err != nil {
-		t.Fatalf("migrate up: %v", err)
+	if err := dbtest.MigrateUp(ctx, pool); err != nil {
+		t.Fatal(err)
 	}
 	uid := domain.UserID(uuid.New())
 	suffix := uid.String()[:8]
