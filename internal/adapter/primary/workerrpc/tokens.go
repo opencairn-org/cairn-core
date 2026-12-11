@@ -67,7 +67,7 @@ type tokenGetReply struct {
 	ClientSecret string    `json:"client_secret,omitempty"`
 	// AppID names the app (hash of client_id) for per-app rate-limit buckets.
 	AppID string `json:"app_id,omitempty"`
-	// Error: "account_gone" | "transient" | "bad_request".
+	// Error: "account_gone" | "needs_reauth" | "transient" | "bad_request".
 	Error      string `json:"error,omitempty"`
 	RetryAfter int    `json:"retry_after,omitempty"` // seconds, when error=transient
 }
@@ -126,6 +126,9 @@ func (t *Tokens) get(ctx context.Context, subject string, body []byte) ([]byte, 
 	case errors.Is(err, port.ErrTokenAccountNotFound):
 		t.Log.Debug("token get: account_gone", "account_id", accID)
 		return encode(tokenGetReply{Error: "account_gone"}), nil
+	case errors.Is(err, port.ErrTokenNeedsReauth):
+		t.Log.Debug("token get: needs_reauth", "account_id", accID)
+		return encode(tokenGetReply{Error: "needs_reauth"}), nil
 	case err != nil:
 		t.Log.Warn("token get: transient error", "account_id", accID, "error", err)
 		return encode(tokenGetReply{Error: "transient", RetryAfter: 30}), nil
@@ -172,13 +175,16 @@ func (t *Tokens) needsReauth(ctx context.Context, subject string, body []byte) (
 	var req struct {
 		AccountID string `json:"account_id"`
 		Reason    string `json:"reason"`
+		// Optional: the expiry of the token the failed refresh started
+		// from. Workers that send it cannot flag over a newer token.
+		PreviousExpiresAt time.Time `json:"previous_expires_at"`
 	}
 	provider := providerOf(subject)
 	accID, ok := accountOf(body, &req, func() string { return req.AccountID })
 	if !ok || provider == "" {
 		return encode(tokenStoreReply{Error: "bad_request"}), nil
 	}
-	err := t.Tokens.MarkNeedsReauth(ctx, provider, accID, req.Reason)
+	err := t.Tokens.MarkNeedsReauth(ctx, provider, accID, port.NeedsReauthInput{Reason: req.Reason, PreviousExpiresAt: req.PreviousExpiresAt})
 	switch {
 	case errors.Is(err, providerlink.ErrWrongProvider):
 		t.Log.Warn("needs_reauth: provider mismatch", "subject", subject, "account_id", accID)

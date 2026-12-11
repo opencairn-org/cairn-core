@@ -245,9 +245,14 @@ func (r *ImportQueueRepo) RequeueStale(ctx context.Context, olderThan time.Durat
 	return int(requeued.RowsAffected()), int(failed.RowsAffected()), nil
 }
 
+// AccountsWithPending skips accounts awaiting re-auth: their backlog cannot
+// dispatch and must not take the limit from accounts that can.
 func (r *ImportQueueRepo) AccountsWithPending(ctx context.Context, limit int) ([]domain.ExternalAccountID, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT DISTINCT external_account_id FROM import_queue WHERE status='pending' LIMIT $1`, limit)
+		`SELECT DISTINCT q.external_account_id
+		   FROM import_queue q JOIN external_accounts e ON e.id = q.external_account_id
+		  WHERE q.status = 'pending' AND e.status <> $2
+		  LIMIT $1`, limit, string(domain.ExternalAccountStatusAuthInvalid))
 	if err != nil {
 		return nil, err
 	}

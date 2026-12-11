@@ -509,7 +509,7 @@ func (r *ExternalAccountRepo) UpdateStatus(
 	db := dbtx(ctx, r.pool)
 	tag, err := db.Exec(ctx,
 		`UPDATE external_accounts
-		    SET status = $2, status_reason = $3
+		    SET status = $2, status_reason = NULLIF($3, ''), updated_at = now()
 		  WHERE id = $1`,
 		id.UUID(), string(status), reason,
 	)

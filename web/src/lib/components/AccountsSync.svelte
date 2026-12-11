@@ -61,8 +61,13 @@
 	// salience so the single badge always reflects what the connection is doing
 	// right now.
 	type Tone = 'live' | 'warn' | 'err' | 'idle';
-	function connStatus(a: Account): { label: string; tone: Tone } {
-		if (a.status === 'needs_reauth') return { label: 'Needs reauth', tone: 'err' };
+	function connStatus(a: Account): { label: string; tone: Tone; hint?: string } {
+		if (a.status === 'auth_invalid')
+			return {
+				label: 'Needs reauth',
+				tone: 'err',
+				hint: 'Imports are paused until you reconnect or update the login in Settings'
+			};
 		if (a.status && a.status !== 'active')
 			return { label: a.status.replace(/_/g, ' '), tone: 'warn' };
 		if (a.discovering) return { label: 'Discovering', tone: 'live' };
@@ -515,7 +520,7 @@
 								class="ml-2 inline-flex items-center gap-1.5 rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wide {toneClass[
 									st.tone
 								]}"
-								title="Current connection status"
+								title={st.hint ?? 'Current connection status'}
 							>
 								<span class="h-1.5 w-1.5 rounded-full {toneDot[st.tone]}"></span>
 								{st.label}

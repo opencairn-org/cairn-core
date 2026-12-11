@@ -293,3 +293,15 @@ func TestDispatchAccount_RespectsCapacity(t *testing.T) {
 		t.Error("claimed beyond capacity")
 	}
 }
+
+// A flagged account's backlog waits for the reconnect instead of burning
+// attempts on jobs the worker can only Term.
+func TestDispatchAccount_SkipsAuthInvalid(t *testing.T) {
+	uc, accts, _, q, bus := impFixture()
+	accts.acct.Status = domain.ExternalAccountStatusAuthInvalid
+	q.claimable = []domain.ImportQueueItem{{ID: domain.ImportQueueItemID(uuid.New()), Provider: "strava", ExternalID: "9"}}
+	uc.DispatchAccount(context.Background(), uc.log(), accts.acct.ID)
+	if q.claimedLimit != 0 || len(bus.published) != 0 {
+		t.Errorf("claimed %d, published %v", q.claimedLimit, bus.published)
+	}
+}

@@ -43,6 +43,16 @@ describe('AccountsSync', () => {
 		expect(await screen.findByText(/accounts query failed/)).toBeInTheDocument();
 	});
 
+	it('flags an auth_invalid account as needing reauth', async () => {
+		renderWith(
+			fakeApi({
+				'/api/accounts': () => json({ accounts: [{ ...account, status: 'auth_invalid' }] })
+			})
+		);
+		const badge = await screen.findByText('Needs reauth');
+		expect(badge.closest('[title]')?.getAttribute('title')).toMatch(/reconnect/);
+	});
+
 	it('an outage gets the neutral note', async () => {
 		const api = fakeApi({ '/api/accounts': accounts });
 		api.mode = 'down';

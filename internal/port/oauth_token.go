@@ -51,31 +51,57 @@ var ErrTokenStaleStore = errors.New("oauth_token: stale store; refetch")
 // completed). Maps to "account_gone" in the worker SDK.
 var ErrTokenAccountNotFound = errors.New("oauth_token: account not found or no token")
 
+// ErrTokenNeedsReauth is returned by GetToken for an account flagged
+// auth_invalid: the grant is gone until the user reconnects. Maps to
+// "needs_reauth" in the worker SDK.
+var ErrTokenNeedsReauth = errors.New("oauth_token: account needs re-authorization")
+
 type OAuthTokenRepo interface {
 	// GetToken returns the plaintext token state for the account.
 	// Adapter decrypts before returning.
 	//
-	// Returns ErrTokenAccountNotFound when the account is unknown OR
-	// when status='needs_reauth' (in which case the worker should not
-	// retry the underlying job; the SDK Term()s on this path).
+	// Returns ErrTokenAccountNotFound when the account is unknown or has
+	// no token, ErrTokenNeedsReauth when status='auth_invalid'. The SDK
+	// Term()s the job on both.
 	GetToken(ctx context.Context, accountID domain.ExternalAccountID) (TokenState, error)
 
 	// StoreToken atomically replaces the encrypted token state. The
-	// PreviousExpiresAt is used for optimistic concurrency: writes
-	// where the on-disk expires_at is >= PreviousExpiresAt + 1s are
-	// rejected with ErrTokenStaleStore.
+	// PreviousExpiresAt is used for optimistic concurrency: a write is
+	// rejected with ErrTokenStaleStore when the on-disk expires_at is
+	// later than PreviousExpiresAt (another refresh already landed).
 	//
-	// PreviousExpiresAt = zero is allowed for the initial OAuth-callback
-	// path where no prior state exists.
+	// PreviousExpiresAt = zero only matches an account that has never
+	// stored a token.
 	StoreToken(ctx context.Context, accountID domain.ExternalAccountID, in StoreTokenInput) error
 
-	// MarkNeedsReauth flips status='needs_reauth' and records a reason.
+	// ReplaceToken writes the token state without the compare-and-set,
+	// for a fresh grant (OAuth connect or reconnect), which supersedes
+	// whatever was stored. An empty RefreshToken keeps the stored one.
+	// ErrTokenAccountNotFound when the account is unknown.
+	ReplaceToken(ctx context.Context, accountID domain.ExternalAccountID, state TokenState) error
+
+	// MarkNeedsReauth flips status='auth_invalid' and records a reason.
 	// Called by the worker when the provider returns invalid_grant or
 	// any other permanent refresh failure.
 	//
-	// Emits cairn.events.external_account.needs_reauth so the user-facing
-	// notification dispatcher can alert the user.
-	MarkNeedsReauth(ctx context.Context, accountID domain.ExternalAccountID, reason string) error
+	// The report is ignored when it is stale: a token was stored within
+	// the last ReauthGrace (a concurrent refresh or a reconnect won), or
+	// PreviousExpiresAt is set and the stored expiry is later. Reports
+	// whether the status changed, so the caller announces a transition
+	// once; ErrTokenAccountNotFound when the account is unknown.
+	MarkNeedsReauth(ctx context.Context, accountID domain.ExternalAccountID, in NeedsReauthInput) (bool, error)
+}
+
+// ReauthGrace is how long after a token write a needs_reauth report is
+// taken to come from a refresh that raced it.
+const ReauthGrace = 2 * time.Minute
+
+// NeedsReauthInput is a worker's report that the account's grant is gone.
+type NeedsReauthInput struct {
+	Reason string
+	// PreviousExpiresAt is the expiry of the token the failed refresh
+	// started from; zero when the worker does not send it.
+	PreviousExpiresAt time.Time
 }
 
 // TokenState is the unencrypted token bundle that crosses the port.

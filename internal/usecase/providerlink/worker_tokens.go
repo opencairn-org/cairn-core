@@ -46,7 +46,8 @@ type AccountToken struct {
 }
 
 // Get returns the account's token; port.ErrTokenAccountNotFound when the
-// account is gone or needs re-auth, ErrWrongProvider on a provider mismatch.
+// account is gone, port.ErrTokenNeedsReauth when it is flagged,
+// ErrWrongProvider on a provider mismatch.
 func (t *WorkerTokens) Get(ctx context.Context, provider string, id domain.ExternalAccountID) (AccountToken, error) {
 	acct, err := t.account(ctx, provider, id)
 	if err != nil {
@@ -108,18 +109,25 @@ func (t *WorkerTokens) Store(ctx context.Context, provider string, id domain.Ext
 	return t.Tokens.StoreToken(ctx, id, in)
 }
 
-// MarkNeedsReauth flags the account and announces it. The event is
+// MarkNeedsReauth flags the account and announces it, once: a stale or
+// repeated report changes nothing and publishes nothing. The event is
 // best-effort: a failed publish does not undo the flag.
-func (t *WorkerTokens) MarkNeedsReauth(ctx context.Context, provider string, id domain.ExternalAccountID, reason string) error {
+func (t *WorkerTokens) MarkNeedsReauth(ctx context.Context, provider string, id domain.ExternalAccountID, in port.NeedsReauthInput) error {
 	if _, err := t.account(ctx, provider, id); err != nil {
 		return err
 	}
-	if reason == "" {
-		reason = "refresh_failed"
+	if in.Reason == "" {
+		in.Reason = "refresh_failed"
 	}
-	if err := t.Tokens.MarkNeedsReauth(ctx, id, reason); err != nil {
+	flagged, err := t.Tokens.MarkNeedsReauth(ctx, id, in)
+	if err != nil {
 		return err
 	}
+	if !flagged {
+		t.Log.Info("needs_reauth ignored: already flagged or a newer token is stored", "account_id", id, "reason", in.Reason)
+		return nil
+	}
+	t.Log.Info("account marked needs_reauth", "account_id", id, "reason", in.Reason)
 	if t.Bus == nil {
 		return nil
 	}
@@ -129,13 +137,12 @@ func (t *WorkerTokens) MarkNeedsReauth(ctx context.Context, provider string, id 
 	}
 	body, _ := json.Marshal(map[string]any{
 		"account_id": id.String(),
-		"reason":     reason,
+		"reason":     in.Reason,
 		"at":         now.Format(time.RFC3339),
 	})
 	if err := t.Bus.Publish(ctx, needsReauthSubject, "reauth:"+id.String(), body); err != nil {
 		t.Log.Warn("publish needs_reauth event failed", "account_id", id, "error", err)
 	}
-	t.Log.Info("account marked needs_reauth", "account_id", id, "reason", reason)
 	return nil
 }
 
@@ -152,6 +159,10 @@ func (t *WorkerTokens) Login(ctx context.Context, provider string, id domain.Ext
 	}
 	if acct.ConnectionID == nil {
 		return "", "", ErrAccountGone
+	}
+	// A rejected login retried risks a provider lockout; wait for new credentials.
+	if acct.Status == domain.ExternalAccountStatusAuthInvalid {
+		return "", "", ErrNeedsReauth
 	}
 	cfg, err := t.connection(ctx, acct)
 	if err != nil {

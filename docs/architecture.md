@@ -1769,7 +1769,8 @@ reaching `MaxDeliver` automatically DLQ.
 |---|---|
 | Token still valid | reply with cached/DB token |
 | Refresh successful | UPDATE DB, reply with new token |
-| **Strava 401 on refresh** (user disconnected in the provider app) | UPDATE `external_accounts.status='needs_reauth'`, reply `{error:"needs_reauth"}`, publish `cairn.events.external_account.needs_reauth` |
+| **Strava 401 on refresh** (user disconnected in the provider app) | worker sends `cairn.tokens.<provider>.needs_reauth` (optionally with `previous_expires_at`, the expiry of the token it refreshed from); core sets `external_accounts.status='auth_invalid'` and publishes `cairn.events.external_account.needs_reauth` once. A stale report is ignored: a token stored in the last 2 minutes, or a stored expiry later than `previous_expires_at`, means a concurrent refresh or a reconnect won. Scheduler, import queue and token reads pause until a reconnect or credential edit sets the account back to `active` |
+| Token read on a flagged account | reply `{error:"needs_reauth"}` — worker `Term()` |
 | Network error to the provider | reply `{error:"transient", retry_after:30}` — worker `NakWithDelay(30s)` |
 | Account not found (race: user disconnected while the job was running) | reply `{error:"account_gone"}` — worker `Term()` |
 

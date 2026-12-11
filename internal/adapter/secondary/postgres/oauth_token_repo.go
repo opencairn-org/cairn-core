@@ -30,7 +30,8 @@ func NewOAuthTokenRepo(pool *pgxpool.Pool, secrets *auth.SecretBox) *OAuthTokenR
 }
 
 // GetToken returns the decrypted token state. Returns ErrTokenAccountNotFound
-// when the account is unknown OR is in needs_reauth status.
+// when the account is unknown or has no token, ErrTokenNeedsReauth when it
+// is flagged auth_invalid.
 func (r *OAuthTokenRepo) GetToken(
 	ctx context.Context,
 	accountID domain.ExternalAccountID,
@@ -58,8 +59,8 @@ func (r *OAuthTokenRepo) GetToken(
 		return port.TokenState{}, fmt.Errorf("get oauth token %s: %w", accountID, err)
 	}
 
-	if status == "needs_reauth" || status == "revoked" {
-		return port.TokenState{}, port.ErrTokenAccountNotFound
+	if status == string(domain.ExternalAccountStatusAuthInvalid) {
+		return port.TokenState{}, port.ErrTokenNeedsReauth
 	}
 	if len(accessEnc) == 0 {
 		// No token stored yet — initial OAuth not completed.
@@ -109,26 +110,17 @@ func (r *OAuthTokenRepo) GetToken(
 //	  → B sees on-disk expiry E1 > B's PreviousExpiresAt E0 → reject
 //	  → B re-fetches → gets A's state → no work duplicated
 //
-// PreviousExpiresAt = zero (no prior state) is allowed for the initial
-// OAuth callback path.
+// PreviousExpiresAt = zero only matches an account without a stored
+// token; a new grant over an existing one goes through ReplaceToken.
 func (r *OAuthTokenRepo) StoreToken(
 	ctx context.Context,
 	accountID domain.ExternalAccountID,
 	in port.StoreTokenInput,
 ) error {
 	db := dbtx(ctx, r.pool)
-	aad := []byte("oauth_token:" + accountID.String())
-
-	accessEnc, err := r.secrets.Encrypt([]byte(in.State.AccessToken), aad)
+	accessEnc, refreshEnc, err := r.encryptToken(accountID, in.State)
 	if err != nil {
-		return fmt.Errorf("encrypt access token: %w", err)
-	}
-	var refreshEnc []byte
-	if in.State.RefreshToken != "" {
-		refreshEnc, err = r.secrets.Encrypt([]byte(in.State.RefreshToken), aad)
-		if err != nil {
-			return fmt.Errorf("encrypt refresh token: %w", err)
-		}
+		return err
 	}
 
 	// CAS: only write if current on-disk expires_at is <= our previous.
@@ -139,6 +131,7 @@ func (r *OAuthTokenRepo) StoreToken(
 		        refresh_token_encrypted  = COALESCE($3, refresh_token_encrypted),
 		        access_token_expires_at  = $4,
 		        granted_scopes           = CASE WHEN $5::text[] IS NOT NULL THEN $5::text[] ELSE granted_scopes END,
+		        token_stored_at          = now(),
 		        updated_at               = now()
 		  WHERE id = $1
 		    AND (
@@ -173,39 +166,108 @@ func (r *OAuthTokenRepo) StoreToken(
 	return nil
 }
 
-// MarkNeedsReauth flips status='needs_reauth' and stamps the reason.
-// The caller (usecase layer) publishes the needs_reauth event; this
-// adapter is just the DB write.
+// ReplaceToken writes a fresh grant without the CAS. A grant without a
+// refresh token keeps the stored one: some providers issue it only on the
+// first consent.
+func (r *OAuthTokenRepo) ReplaceToken(
+	ctx context.Context,
+	accountID domain.ExternalAccountID,
+	state port.TokenState,
+) error {
+	db := dbtx(ctx, r.pool)
+	accessEnc, refreshEnc, err := r.encryptToken(accountID, state)
+	if err != nil {
+		return err
+	}
+	var expiresAt any
+	if !state.ExpiresAt.IsZero() {
+		expiresAt = state.ExpiresAt
+	}
+	tag, err := db.Exec(ctx,
+		`UPDATE external_accounts
+		    SET access_token_encrypted   = $2,
+		        refresh_token_encrypted  = COALESCE($3, refresh_token_encrypted),
+		        access_token_expires_at  = $4,
+		        granted_scopes           = CASE WHEN $5::text[] IS NOT NULL THEN $5::text[] ELSE granted_scopes END,
+		        token_stored_at          = now(),
+		        updated_at               = now()
+		  WHERE id = $1`,
+		accountID.UUID(),
+		accessEnc,
+		nullableBytes(refreshEnc),
+		expiresAt,
+		scopeArrayOrNil(state.Scope),
+	)
+	if err != nil {
+		return fmt.Errorf("replace oauth token %s: %w", accountID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return port.ErrTokenAccountNotFound
+	}
+	return nil
+}
+
+// encryptToken seals the token pair to the account; an empty refresh token
+// stays nil.
+func (r *OAuthTokenRepo) encryptToken(accountID domain.ExternalAccountID, st port.TokenState) (access, refresh []byte, err error) {
+	aad := []byte("oauth_token:" + accountID.String())
+	access, err = r.secrets.Encrypt([]byte(st.AccessToken), aad)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encrypt access token: %w", err)
+	}
+	if st.RefreshToken != "" {
+		refresh, err = r.secrets.Encrypt([]byte(st.RefreshToken), aad)
+		if err != nil {
+			return nil, nil, fmt.Errorf("encrypt refresh token: %w", err)
+		}
+	}
+	return access, refresh, nil
+}
+
+// MarkNeedsReauth flips status to auth_invalid and stamps the reason; a
+// re-link (CreateAccount) or credential edit clears it. A stale report (see
+// port.OAuthTokenRepo) changes nothing. The caller (usecase layer) publishes
+// the needs_reauth event; this adapter is just the DB write.
 func (r *OAuthTokenRepo) MarkNeedsReauth(
 	ctx context.Context,
 	accountID domain.ExternalAccountID,
-	reason string,
-) error {
+	in port.NeedsReauthInput,
+) (bool, error) {
 	db := dbtx(ctx, r.pool)
+	var prev any
+	if !in.PreviousExpiresAt.IsZero() {
+		prev = in.PreviousExpiresAt
+	}
 	tag, err := db.Exec(ctx,
 		`UPDATE external_accounts
-		    SET status         = 'needs_reauth',
+		    SET status         = $3,
 		        status_reason  = $2,
 		        updated_at     = now()
 		  WHERE id = $1
-		    AND status != 'needs_reauth'`,
-		accountID.UUID(), reason,
+		    AND status != $3
+		    AND (token_stored_at IS NULL OR token_stored_at < now() - make_interval(secs => $4))
+		    AND ($5::timestamptz IS NULL OR access_token_expires_at IS NULL OR access_token_expires_at <= $5)`,
+		accountID.UUID(), in.Reason, string(domain.ExternalAccountStatusAuthInvalid),
+		port.ReauthGrace.Seconds(), prev,
 	)
 	if err != nil {
-		return fmt.Errorf("mark needs_reauth %s: %w", accountID, err)
+		return false, fmt.Errorf("mark needs_reauth %s: %w", accountID, err)
 	}
-	if tag.RowsAffected() == 0 {
-		// Either already-marked (idempotent no-op) or missing.
-		var exists bool
-		_ = db.QueryRow(ctx,
-			`SELECT EXISTS(SELECT 1 FROM external_accounts WHERE id = $1)`,
-			accountID.UUID(),
-		).Scan(&exists)
-		if !exists {
-			return port.ErrTokenAccountNotFound
-		}
+	if tag.RowsAffected() > 0 {
+		return true, nil
 	}
-	return nil
+	// Already flagged, a stale report, or missing.
+	var exists bool
+	if err := db.QueryRow(ctx,
+		`SELECT EXISTS(SELECT 1 FROM external_accounts WHERE id = $1)`,
+		accountID.UUID(),
+	).Scan(&exists); err != nil {
+		return false, fmt.Errorf("verify account exists: %w", err)
+	}
+	if !exists {
+		return false, port.ErrTokenAccountNotFound
+	}
+	return false, nil
 }
 
 // ---------------------------------------------------------------------------
