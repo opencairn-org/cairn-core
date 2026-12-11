@@ -59,6 +59,12 @@ type ExternalAccountRepo interface {
 	SetAutoImport(ctx context.Context, id domain.ExternalAccountID, enabled bool) error
 	// SetAssignedWorker pins the account to a named worker pool; "" unpins.
 	SetAssignedWorker(ctx context.Context, id domain.ExternalAccountID, workerName string) error
+	// RenameConnectionAccounts sets provider_account_id and display_label on
+	// the user's accounts of the provider linked to the connection, for a
+	// credential connection whose login changed. Wraps domain.ErrUnique when
+	// another account of the same user and pool (linked or orphaned) already
+	// has that id.
+	RenameConnectionAccounts(ctx context.Context, userID domain.UserID, provider string, conn domain.ConnectionID, providerAccountID, label string) error
 
 	// DeleteAccount removes the row and what cascades from it: queue, import
 	// events, gear and the segments mirrored through it (they cannot exist

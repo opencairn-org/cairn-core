@@ -78,7 +78,7 @@ func (r *UserProviderConfigRepo) Update(ctx context.Context, cfg domain.UserProv
 		}
 		secretEnc = enc
 	}
-	tag, err := r.pool.Exec(ctx, `
+	tag, err := dbtx(ctx, r.pool).Exec(ctx, `
 		UPDATE user_provider_configs SET
 			label = $2,
 			client_id = $3,

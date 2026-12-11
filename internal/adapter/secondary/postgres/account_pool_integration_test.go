@@ -3,9 +3,11 @@
 package postgres
 
 import (
+	"context"
 	"errors"
 	"testing"
 
+	"github.com/opencairn-org/cairn-core/internal/auth"
 	"github.com/opencairn-org/cairn-core/internal/domain"
 )
 
@@ -57,5 +59,70 @@ func TestExternalAccounts_OneConnectionPerPool(t *testing.T) {
 	sibs, err := gear.ListSiblingRefs(ctx, domain.GearRefKey{Provider: "garmin", ExternalAccountID: fit, ExternalID: "g1"})
 	if err != nil || len(sibs) != 1 || sibs[0].ExternalAccountID != api {
 		t.Fatalf("siblings = %+v / %v", sibs, err)
+	}
+}
+
+// A credential connection's login edit renames its account (#299); a login
+// another account of the user holds on the same pool is refused, and inside
+// InTx the connection update rolls back with it.
+func TestExternalAccounts_RenameConnectionAccounts(t *testing.T) {
+	ctx, pool := requirePool(t)
+	userID := seedUser(t)
+	sb, err := auth.NewSecretBoxFromMasterKey("dGVzdC1tYXN0ZXIta2V5LTMyLWJ5dGVzLWxvbmctISE=")
+	if err != nil {
+		t.Fatalf("secretbox: %v", err)
+	}
+	accts := NewExternalAccountRepo(pool, 0, 0)
+	cfgs := NewUserProviderConfigRepo(pool, sb)
+	tm := NewTxManager(pool)
+	suffix := userID.String()[:8]
+	link := func(login string) (domain.ConnectionID, domain.ExternalAccountID) {
+		t.Helper()
+		conn, err := cfgs.Create(ctx, domain.UserProviderConfig{UserID: userID, Provider: "garmin", ClientID: login, ClientSecret: "pw"})
+		if err != nil {
+			t.Fatalf("create connection: %v", err)
+		}
+		id, err := accts.CreateAccount(ctx, domain.ExternalAccount{
+			UserID: userID, Provider: "garmin", ProviderAccountID: login, ConnectionID: &conn,
+			DisplayLabel: login, AssignedWorkerName: "garmin-api",
+		})
+		if err != nil {
+			t.Fatalf("create account: %v", err)
+		}
+		return conn, id
+	}
+	wrong, right, taken := "wrong-"+suffix, "right-"+suffix, "taken-"+suffix
+	conn, acct := link(wrong)
+	_, other := link(taken)
+
+	if err := accts.RenameConnectionAccounts(ctx, userID, "garmin", conn, right, right); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := accts.GetExternalAccount(ctx, acct); a.ProviderAccountID != right || a.DisplayLabel != right {
+		t.Fatalf("renamed account = %+v", a)
+	}
+
+	cfg, err := cfgs.GetByID(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ClientID = taken
+	err = tm.InTx(ctx, func(ctx context.Context) error {
+		if err := cfgs.Update(ctx, cfg); err != nil {
+			return err
+		}
+		return accts.RenameConnectionAccounts(ctx, userID, "garmin", conn, taken, taken)
+	})
+	if !errors.Is(err, domain.ErrUnique) {
+		t.Fatalf("collision: %v", err)
+	}
+	if got, _ := cfgs.GetByID(ctx, conn); got.ClientID != wrong {
+		t.Fatalf("connection update not rolled back: client_id %q", got.ClientID)
+	}
+	if a, _ := accts.GetExternalAccount(ctx, acct); a.ProviderAccountID != right {
+		t.Fatalf("account after collision = %+v", a)
+	}
+	if a, _ := accts.GetExternalAccount(ctx, other); a.ProviderAccountID != taken {
+		t.Fatalf("other account changed: %+v", a)
 	}
 }
