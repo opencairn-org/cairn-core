@@ -12,6 +12,11 @@ All notable changes to Cairn are documented here. The format follows
   that toolchain first on `PATH`, `make lint` and the pre-push `make check`
   failed there with `compile: version … does not match`. The Makefile now
   exports the toolchain's `GOROOT`.
+- Editing the login of a credential connection such as Garmin now updates its
+  account too (#299, reported by @ccronemberger). The account kept the email
+  the connection was created with, so a corrected typo never showed up. A
+  login already used by another of your accounts for that provider on the
+  same worker pool is refused with an error instead of being saved halfway.
 
 ### Security
 - Cleared the moderate and low Dependabot findings in the web build tooling

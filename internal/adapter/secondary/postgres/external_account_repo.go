@@ -267,6 +267,23 @@ func (r *ExternalAccountRepo) SetAssignedWorker(ctx context.Context, id domain.E
 	return nil
 }
 
+// RenameConnectionAccounts re-points a connection's accounts at a new
+// provider-side id and label.
+func (r *ExternalAccountRepo) RenameConnectionAccounts(ctx context.Context, userID domain.UserID, provider string, conn domain.ConnectionID, providerAccountID, label string) error {
+	db := dbtx(ctx, r.pool)
+	_, err := db.Exec(ctx,
+		`UPDATE external_accounts SET provider_account_id = $4, display_label = $5, updated_at = now()
+		  WHERE connection_id = $1 AND user_id = $2 AND provider = $3`,
+		conn.UUID(), userID.UUID(), provider, providerAccountID, label)
+	if isUniqueViolation(err) {
+		return fmt.Errorf("rename connection accounts: %w", domain.ErrUnique)
+	}
+	if err != nil {
+		return fmt.Errorf("rename connection accounts: %w", err)
+	}
+	return nil
+}
+
 // RegisterWebhookSubscription records the provider push-subscription →
 // connection mapping (#50) on the account's own webhook_subscription_id column
 // (per-connection, so it disambiguates where provider_account_id cannot).

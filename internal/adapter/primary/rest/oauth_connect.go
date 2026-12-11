@@ -180,7 +180,7 @@ func (h *ConnectionHandlers) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Connections.Update(r.Context(), conn, body.Label, body.ClientID, body.ClientSecret); err != nil {
-		http.Error(w, "could not update", http.StatusInternalServerError)
+		writeActionError(w, err, "could not update")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

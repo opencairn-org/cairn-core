@@ -106,6 +106,9 @@ func oauthConnections(app *App, logger *slog.Logger) *providerlink.Connections {
 	if app.OAuthTokens != nil {
 		c.Tokens = app.OAuthTokens
 	}
+	if app.Tx != nil {
+		c.Tx = app.Tx
+	}
 	return c
 }
 

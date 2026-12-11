@@ -53,7 +53,10 @@ type Connections struct {
 	Configs   port.UserProviderConfigRepo
 	// Accounts is nil when external accounts are not wired; credential
 	// connections are then stored without an account.
-	Accounts  port.ExternalAccountRepo
+	Accounts port.ExternalAccountRepo
+	// Tx keeps a credential connection and its renamed account in step; nil
+	// runs the writes unwrapped.
+	Tx        port.TxManager
 	Tokens    port.OAuthTokenRepo
 	Pools     port.PoolDirectory
 	Exchanger port.ProviderCodeExchanger
@@ -218,14 +221,61 @@ func (c *Connections) Own(ctx context.Context, userID domain.UserID, id domain.C
 }
 
 // Update changes an owned connection's label and credentials; an empty
-// clientID or secret keeps the stored one.
+// clientID or secret keeps the stored one. A credential provider's account
+// is keyed by the login, so a changed login renames it too (#299).
 func (c *Connections) Update(ctx context.Context, conn domain.UserProviderConfig, label, clientID, secret string) error {
+	err := c.update(ctx, conn, label, clientID, secret)
+	var ae *port.ActionError
+	if err != nil && !errors.As(err, &ae) {
+		c.Log.Error("update connection failed", "connection_id", conn.ID, "error", err)
+	}
+	return err
+}
+
+func (c *Connections) update(ctx context.Context, conn domain.UserProviderConfig, label, clientID, secret string) error {
+	oldLogin := conn.ClientID
 	conn.Label = strings.TrimSpace(label)
 	if id := strings.TrimSpace(clientID); id != "" {
 		conn.ClientID = id
 	}
 	conn.ClientSecret = strings.TrimSpace(secret)
-	return c.Configs.Update(ctx, conn)
+	if conn.ClientID == oldLogin || c.Accounts == nil {
+		return c.Configs.Update(ctx, conn)
+	}
+	p, err := c.provider(ctx, conn.Provider)
+	if errors.Is(err, ErrUnknownProvider) {
+		return invalid("unknown provider")
+	}
+	if err != nil {
+		return fmt.Errorf("load provider: %w", err)
+	}
+	// OAuth accounts carry the provider's own user id, not the app's client_id.
+	if p.OAuth() {
+		return c.Configs.Update(ctx, conn)
+	}
+	return c.inTx(ctx, func(ctx context.Context) error {
+		// Accounts first: a login collision fails before anything is written,
+		// even without a transaction.
+		if err := c.Accounts.RenameConnectionAccounts(ctx, conn.UserID, conn.Provider, conn.ID, conn.ClientID, conn.ClientID); err != nil {
+			// The clash may be an orphan whose connection was deleted.
+			if errors.Is(err, domain.ErrUnique) {
+				name := p.DisplayName
+				if name == "" {
+					name = p.ID
+				}
+				return invalid(fmt.Sprintf("another of your %s accounts already uses this login", name))
+			}
+			return fmt.Errorf("rename connection accounts: %w", err)
+		}
+		return c.Configs.Update(ctx, conn)
+	})
+}
+
+func (c *Connections) inTx(ctx context.Context, fn func(context.Context) error) error {
+	if c.Tx == nil {
+		return fn(ctx)
+	}
+	return c.Tx.InTx(ctx, fn)
 }
 
 // Delete removes an owned connection.

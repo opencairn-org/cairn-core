@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,9 +38,10 @@ func (b *fakeBus) Publish(_ context.Context, subject, msgID string, _ []byte, _ 
 
 type fakeAccounts struct {
 	port.ExternalAccountRepo
-	byID    map[domain.ExternalAccountID]domain.ExternalAccount
-	created []domain.ExternalAccount
-	failNew error
+	byID       map[domain.ExternalAccountID]domain.ExternalAccount
+	created    []domain.ExternalAccount
+	failNew    error
+	failRename error
 }
 
 func (f *fakeAccounts) HeldByOtherUser(_ context.Context, provider, providerAcct string, user domain.UserID) (bool, error) {
@@ -72,6 +74,35 @@ func (f *fakeAccounts) CreateAccount(_ context.Context, a domain.ExternalAccount
 }
 func (f *fakeAccounts) ListAccountsForUser(context.Context, domain.UserID) ([]domain.ExternalAccount, error) {
 	return nil, nil
+}
+
+// RenameConnectionAccounts mirrors the unique index on (user, provider,
+// provider_account_id, pool): a collision changes nothing.
+func (f *fakeAccounts) RenameConnectionAccounts(_ context.Context, user domain.UserID, provider string, conn domain.ConnectionID, providerAcct, label string) error {
+	if f.failRename != nil {
+		return f.failRename
+	}
+	linked := func(a domain.ExternalAccount) bool {
+		return a.ConnectionID != nil && *a.ConnectionID == conn && a.UserID == user && a.Provider == provider
+	}
+	for _, a := range f.byID {
+		if !linked(a) {
+			continue
+		}
+		for _, o := range f.byID {
+			if !linked(o) && o.UserID == a.UserID && o.Provider == a.Provider &&
+				o.ProviderAccountID == providerAcct && o.AssignedWorkerName == a.AssignedWorkerName {
+				return domain.ErrUnique
+			}
+		}
+	}
+	for id, a := range f.byID {
+		if linked(a) {
+			a.ProviderAccountID, a.DisplayLabel = providerAcct, label
+			f.byID[id] = a
+		}
+	}
+	return nil
 }
 func (f *fakeAccounts) UpdateAccountConfig(_ context.Context, id domain.ExternalAccountID, patch map[string]any) error {
 	a := f.byID[id]
@@ -110,6 +141,13 @@ func (f *fakeConfigs) GetByID(_ context.Context, id domain.ConnectionID) (domain
 		return c, domain.ErrNotFound
 	}
 	return c, nil
+}
+func (f *fakeConfigs) Update(_ context.Context, c domain.UserProviderConfig) error {
+	if _, ok := f.byID[c.ID]; !ok {
+		return domain.ErrNotFound
+	}
+	f.byID[c.ID] = c
+	return nil
 }
 func (f *fakeConfigs) Delete(_ context.Context, id domain.ConnectionID) error {
 	f.deleted = append(f.deleted, id)
@@ -454,6 +492,126 @@ func TestConnectRefusesAccountOfAnotherUser(t *testing.T) {
 	}
 	if _, ok := accts.byID[first]; !ok {
 		t.Fatal("first account gone")
+	}
+}
+
+// fakeTx counts the transactions the use case opens.
+type fakeTx struct{ n int }
+
+func (f *fakeTx) InTx(ctx context.Context, fn func(context.Context) error) error {
+	f.n++
+	return fn(ctx)
+}
+
+// Editing a credential connection's login renames its account (#299).
+func TestUpdateConnectionLogin(t *testing.T) {
+	ctx := context.Background()
+	c, cfgs, accts, _ := newConnections()
+	tx := &fakeTx{}
+	c.Tx = tx
+	user := domain.UserID(uuid.New())
+	id, err := c.Create(ctx, user, NewConnection{Provider: "garmin", Label: "Garmin", ClientID: "wrong@example.com", ClientSecret: "pw"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	acctID := accts.created[0].ID
+	update := func(label, login, secret string) error {
+		conn, err := c.Own(ctx, user, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Update(ctx, conn, label, login, secret)
+	}
+
+	if err := update("Garmin", " right@example.com ", ""); err != nil {
+		t.Fatal(err)
+	}
+	if a := accts.byID[acctID]; a.ProviderAccountID != "right@example.com" || a.DisplayLabel != "right@example.com" {
+		t.Fatalf("account not renamed: %+v", a)
+	}
+	if cfg := cfgs.byID[id]; cfg.ClientID != "right@example.com" || tx.n != 1 {
+		t.Fatalf("connection %+v, %d transactions", cfg, tx.n)
+	}
+
+	// Same login (or none given): the account is left alone.
+	kept := accts.byID[acctID]
+	kept.DisplayLabel = "kept"
+	accts.byID[acctID] = kept
+	for _, login := range []string{"right@example.com", ""} {
+		if err := update("Renamed", login, "new-pw"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if a := accts.byID[acctID]; a.DisplayLabel != "kept" || tx.n != 1 {
+		t.Fatalf("unchanged login touched the account: %+v (%d transactions)", a, tx.n)
+	}
+	if cfg := cfgs.byID[id]; cfg.Label != "Renamed" || cfg.ClientSecret != "new-pw" {
+		t.Fatalf("connection %+v", cfg)
+	}
+
+	// A login another of the user's accounts on the pool holds: refused, nothing written.
+	other, _ := c.Create(ctx, user, NewConnection{Provider: "garmin", ClientID: "taken@example.com", ClientSecret: "pw"})
+	before, beforeCfg := accts.byID[acctID], cfgs.byID[id]
+	err = update("Garmin", "taken@example.com", "")
+	if k := actionKind(err); k != port.ActionErrorInvalid || !strings.Contains(err.Error(), "another of your Garmin accounts") {
+		t.Fatalf("collision: kind %v, %v", k, err)
+	}
+	if accts.byID[acctID].ProviderAccountID != before.ProviderAccountID || cfgs.byID[id].ClientID != beforeCfg.ClientID {
+		t.Fatalf("collision left a partial write: %+v / %+v", accts.byID[acctID], cfgs.byID[id])
+	}
+	if cfgs.byID[other].ClientID != "taken@example.com" {
+		t.Fatal("other connection changed")
+	}
+
+	// Any other rename failure propagates, also with nothing written.
+	accts.failRename = errors.New("db down")
+	if err := update("Garmin", "new@example.com", ""); err == nil || actionKind(err) == port.ActionErrorInvalid {
+		t.Fatalf("rename failure: %v", err)
+	}
+	if accts.byID[acctID].ProviderAccountID != before.ProviderAccountID || cfgs.byID[id].ClientID != beforeCfg.ClientID {
+		t.Fatalf("rename failure left a partial write: %+v / %+v", accts.byID[acctID], cfgs.byID[id])
+	}
+}
+
+// A login change needs the provider to tell credential from OAuth accounts;
+// a label-only edit does not.
+func TestUpdateConnectionUnknownProvider(t *testing.T) {
+	ctx := context.Background()
+	c, cfgs, _, _ := newConnections()
+	user := domain.UserID(uuid.New())
+	id, _ := cfgs.Create(ctx, domain.UserProviderConfig{UserID: user, Provider: "gone", ClientID: "old"})
+	conn, _ := c.Own(ctx, user, id)
+	if k := actionKind(c.Update(ctx, conn, "", "new", "")); k != port.ActionErrorInvalid {
+		t.Fatalf("login change: kind %v", k)
+	}
+	if cfgs.byID[id].ClientID != "old" {
+		t.Fatal("connection written")
+	}
+	if err := c.Update(ctx, conn, "Renamed", "", ""); err != nil || cfgs.byID[id].Label != "Renamed" {
+		t.Fatalf("label edit: %v", err)
+	}
+}
+
+// An OAuth account's id is the provider's user id, not the app's client_id.
+func TestUpdateOAuthConnectionKeepsAccount(t *testing.T) {
+	ctx := context.Background()
+	c, cfgs, accts, _ := newConnections()
+	user := domain.UserID(uuid.New())
+	strava, _ := c.OAuthProvider(ctx, "strava")
+	id, _ := cfgs.Create(ctx, domain.UserProviderConfig{UserID: user, Provider: "strava", ClientID: "app1"})
+	acctID, err := c.Complete(ctx, user, strava, id, port.CodeExchange{Code: "code"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, _ := c.Own(ctx, user, id)
+	if err := c.Update(ctx, conn, "", "app2", ""); err != nil {
+		t.Fatal(err)
+	}
+	if a := accts.byID[acctID]; a.ProviderAccountID != "4242" || a.DisplayLabel != "Strava" {
+		t.Fatalf("oauth account changed: %+v", a)
+	}
+	if cfgs.byID[id].ClientID != "app2" {
+		t.Fatal("client_id not saved")
 	}
 }
 

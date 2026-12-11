@@ -81,6 +81,10 @@ func (f *fakeAccounts) SetAssignedWorker(ctx context.Context, id domain.External
 	return nil
 }
 
+func (f *fakeAccounts) RenameConnectionAccounts(context.Context, domain.UserID, string, domain.ConnectionID, string, string) error {
+	return nil
+}
+
 // staticRouter routes every account to one pool.
 type staticRouter string
 
