@@ -6,13 +6,21 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.7] — 2026-12-11
+
+Runs one migration (77, adds a nullable column; no downtime), no change to the
+configuration. Accounts whose login can no longer be renewed are now flagged
+and paused, and reconnecting them works. Right after upgrading, accounts whose
+token is already dead get flagged on their next refresh and send one
+notification email.
+
 ### Fixed
 - `make test-integration` passes on a fresh test database. `go test` runs
   packages in parallel, and the ones sharing `CAIRN_TEST_DATABASE_URL` applied
   the first migrations at the same time, failing with `duplicate key value
   violates unique constraint "pg_extension_name_index"` and similar until the
   schema existed. The test helpers now migrate under a Postgres advisory lock,
-  so any `go test -tags integration` invocation is safe.
+  so any `go test -tags integration` invocation is safe (#314).
 - Reconnecting an OAuth connection such as Strava that was already linked now
   saves the new login. The token write only accepted a first-time token, so
   every reconnect failed with "could not save token" while the account was
@@ -21,7 +29,7 @@ All notable changes to Cairn are documented here. The format follows
   its token are saved together or not at all. A provider that issues no new
   refresh token on reconnect keeps the stored one. Token refreshes by the
   workers still reject a write that lost the race against a concurrent
-  refresh.
+  refresh (#316).
 - An OAuth account whose login can no longer be renewed is now flagged as
   needing re-authorisation. The flag was written with a status the database
   rejects, so the write always failed, the worker's report was only logged,
@@ -35,10 +43,13 @@ All notable changes to Cairn are documented here. The format follows
   or a reconnect within the last two minutes) no longer flags the account.
   Right after upgrading, accounts whose token is already dead get flagged on
   their next refresh and send one notification email. Migration 77 adds the
-  column that records when a token was stored.
-- Nothing flags a credential connection such as Garmin yet. If one is
-  flagged, it no longer hands its login to the worker, and saving a new login
-  or password makes it active again.
+  column that records when a token was stored (#316).
+
+### Changed
+- A flagged credential account such as Garmin no longer hands its login to
+  the worker, and saving a new login or password on its connection makes it
+  active again. Nothing flags credential accounts yet; this prepares for
+  workers that report a rejected login.
 
 ## [0.7.6] — 2026-12-11
 
