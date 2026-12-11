@@ -20,7 +20,7 @@ resources:
 # (or with `kustomize edit set image ...`) instead of editing each manifest.
 images:
   - name: ghcr.io/opencairn-org/cairn-core
-    newTag: v0.7.6@sha256:a11acd304d24484d6faea0b9fc74fe9270182408e4bc1250c14aa650f734404b
+    newTag: v0.7.7@sha256:50d4d69a5cb5765c36b28d57be53ff2c57fdc39e86cf5fb4c2d5cf6a1cfb9df1
   - name: ghcr.io/opencairn-org/cairn-provider-strava
     newTag: v0.7.2@sha256:8dfde66d74d47ca841a6806e0e1a4a86289519c6c04dd5092e7939600bf94bd6
   - name: ghcr.io/opencairn-org/cairn-provider-garmin
