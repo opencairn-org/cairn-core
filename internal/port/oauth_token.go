@@ -61,13 +61,19 @@ type OAuthTokenRepo interface {
 	GetToken(ctx context.Context, accountID domain.ExternalAccountID) (TokenState, error)
 
 	// StoreToken atomically replaces the encrypted token state. The
-	// PreviousExpiresAt is used for optimistic concurrency: writes
-	// where the on-disk expires_at is >= PreviousExpiresAt + 1s are
-	// rejected with ErrTokenStaleStore.
+	// PreviousExpiresAt is used for optimistic concurrency: a write is
+	// rejected with ErrTokenStaleStore when the on-disk expires_at is
+	// later than PreviousExpiresAt (another refresh already landed).
 	//
-	// PreviousExpiresAt = zero is allowed for the initial OAuth-callback
-	// path where no prior state exists.
+	// PreviousExpiresAt = zero only matches an account that has never
+	// stored a token.
 	StoreToken(ctx context.Context, accountID domain.ExternalAccountID, in StoreTokenInput) error
+
+	// ReplaceToken writes the token state without the compare-and-set,
+	// for a fresh grant (OAuth connect or reconnect), which supersedes
+	// whatever was stored. An empty RefreshToken keeps the stored one.
+	// ErrTokenAccountNotFound when the account is unknown.
+	ReplaceToken(ctx context.Context, accountID domain.ExternalAccountID, state TokenState) error
 
 	// MarkNeedsReauth flips status='needs_reauth' and records a reason.
 	// Called by the worker when the provider returns invalid_grant or

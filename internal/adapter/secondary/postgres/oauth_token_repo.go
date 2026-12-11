@@ -109,26 +109,17 @@ func (r *OAuthTokenRepo) GetToken(
 //	  → B sees on-disk expiry E1 > B's PreviousExpiresAt E0 → reject
 //	  → B re-fetches → gets A's state → no work duplicated
 //
-// PreviousExpiresAt = zero (no prior state) is allowed for the initial
-// OAuth callback path.
+// PreviousExpiresAt = zero only matches an account without a stored
+// token; a new grant over an existing one goes through ReplaceToken.
 func (r *OAuthTokenRepo) StoreToken(
 	ctx context.Context,
 	accountID domain.ExternalAccountID,
 	in port.StoreTokenInput,
 ) error {
 	db := dbtx(ctx, r.pool)
-	aad := []byte("oauth_token:" + accountID.String())
-
-	accessEnc, err := r.secrets.Encrypt([]byte(in.State.AccessToken), aad)
+	accessEnc, refreshEnc, err := r.encryptToken(accountID, in.State)
 	if err != nil {
-		return fmt.Errorf("encrypt access token: %w", err)
-	}
-	var refreshEnc []byte
-	if in.State.RefreshToken != "" {
-		refreshEnc, err = r.secrets.Encrypt([]byte(in.State.RefreshToken), aad)
-		if err != nil {
-			return fmt.Errorf("encrypt refresh token: %w", err)
-		}
+		return err
 	}
 
 	// CAS: only write if current on-disk expires_at is <= our previous.
@@ -171,6 +162,63 @@ func (r *OAuthTokenRepo) StoreToken(
 		return port.ErrTokenStaleStore
 	}
 	return nil
+}
+
+// ReplaceToken writes a fresh grant without the CAS. A grant without a
+// refresh token keeps the stored one: some providers issue it only on the
+// first consent.
+func (r *OAuthTokenRepo) ReplaceToken(
+	ctx context.Context,
+	accountID domain.ExternalAccountID,
+	state port.TokenState,
+) error {
+	db := dbtx(ctx, r.pool)
+	accessEnc, refreshEnc, err := r.encryptToken(accountID, state)
+	if err != nil {
+		return err
+	}
+	var expiresAt any
+	if !state.ExpiresAt.IsZero() {
+		expiresAt = state.ExpiresAt
+	}
+	tag, err := db.Exec(ctx,
+		`UPDATE external_accounts
+		    SET access_token_encrypted   = $2,
+		        refresh_token_encrypted  = COALESCE($3, refresh_token_encrypted),
+		        access_token_expires_at  = $4,
+		        granted_scopes           = CASE WHEN $5::text[] IS NOT NULL THEN $5::text[] ELSE granted_scopes END,
+		        updated_at               = now()
+		  WHERE id = $1`,
+		accountID.UUID(),
+		accessEnc,
+		nullableBytes(refreshEnc),
+		expiresAt,
+		scopeArrayOrNil(state.Scope),
+	)
+	if err != nil {
+		return fmt.Errorf("replace oauth token %s: %w", accountID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return port.ErrTokenAccountNotFound
+	}
+	return nil
+}
+
+// encryptToken seals the token pair to the account; an empty refresh token
+// stays nil.
+func (r *OAuthTokenRepo) encryptToken(accountID domain.ExternalAccountID, st port.TokenState) (access, refresh []byte, err error) {
+	aad := []byte("oauth_token:" + accountID.String())
+	access, err = r.secrets.Encrypt([]byte(st.AccessToken), aad)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encrypt access token: %w", err)
+	}
+	if st.RefreshToken != "" {
+		refresh, err = r.secrets.Encrypt([]byte(st.RefreshToken), aad)
+		if err != nil {
+			return nil, nil, fmt.Errorf("encrypt refresh token: %w", err)
+		}
+	}
+	return access, refresh, nil
 }
 
 // MarkNeedsReauth flips status='needs_reauth' and stamps the reason.

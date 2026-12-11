@@ -13,6 +13,15 @@ All notable changes to Cairn are documented here. The format follows
   violates unique constraint "pg_extension_name_index"` and similar until the
   schema existed. The test helpers now migrate under a Postgres advisory lock,
   so any `go test -tags integration` invocation is safe.
+- Reconnecting an OAuth connection such as Strava that was already linked now
+  saves the new login. The token write only accepted a first-time token, so
+  every reconnect failed with "could not save token" while the account was
+  already reset to active: it kept the old, often revoked, token and imports
+  kept failing. A reconnect now replaces the stored token, and the account and
+  its token are saved together or not at all. A provider that issues no new
+  refresh token on reconnect keeps the stored one. Token refreshes by the
+  workers still reject a write that lost the race against a concurrent
+  refresh.
 
 ## [0.7.6] — 2026-12-11
 

@@ -54,8 +54,8 @@ type Connections struct {
 	// Accounts is nil when external accounts are not wired; credential
 	// connections are then stored without an account.
 	Accounts port.ExternalAccountRepo
-	// Tx keeps a credential connection and its renamed account in step; nil
-	// runs the writes unwrapped.
+	// Tx keeps a connection's account writes in step (a credential login
+	// rename, an OAuth account and its token); nil runs them unwrapped.
 	Tx        port.TxManager
 	Tokens    port.OAuthTokenRepo
 	Pools     port.PoolDirectory
@@ -389,18 +389,34 @@ func (c *Connections) linkOAuthAccount(ctx context.Context, userID domain.UserID
 	if p.OAuth2 != nil {
 		scopes = append(scopes, p.OAuth2.Scopes...)
 	}
-	acctID, err := c.Accounts.CreateAccount(ctx, domain.ExternalAccount{
-		UserID: userID, Provider: p.ID, ProviderAccountID: providerAcctID,
-		ConnectionID: &conn.ID, DisplayLabel: label, GrantedScopes: scopes,
-		AssignedWorkerName: pool,
+	// One transaction: a reconnect resets the account to active, which must
+	// not stick without the new token.
+	var acctID domain.ExternalAccountID
+	err = c.inTx(ctx, func(ctx context.Context) error {
+		id, err := c.Accounts.CreateAccount(ctx, domain.ExternalAccount{
+			UserID: userID, Provider: p.ID, ProviderAccountID: providerAcctID,
+			ConnectionID: &conn.ID, DisplayLabel: label, GrantedScopes: scopes,
+			AssignedWorkerName: pool,
+		})
+		if err != nil {
+			c.Log.Error("create external account failed", "error", err)
+			return port.NewActionError(port.ActionErrorInternal, "could not save account")
+		}
+		// A new grant supersedes the stored token, so no compare-and-set.
+		if err := c.Tokens.ReplaceToken(ctx, id, tok); err != nil {
+			c.Log.Error("store oauth token failed", "account_id", id, "error", err)
+			return port.NewActionError(port.ActionErrorInternal, "could not save token")
+		}
+		acctID = id
+		return nil
 	})
 	if err != nil {
-		c.Log.Error("create external account failed", "error", err)
-		return domain.ExternalAccountID{}, port.NewActionError(port.ActionErrorInternal, "could not save account")
-	}
-	if err := c.Tokens.StoreToken(ctx, acctID, port.StoreTokenInput{State: tok}); err != nil {
-		c.Log.Error("store oauth token failed", "error", err)
-		return domain.ExternalAccountID{}, port.NewActionError(port.ActionErrorInternal, "could not save token")
+		var ae *port.ActionError
+		if !errors.As(err, &ae) {
+			c.Log.Error("oauth connect: transaction failed", "provider", p.ID, "error", err)
+			err = port.NewActionError(port.ActionErrorInternal, "could not save account")
+		}
+		return domain.ExternalAccountID{}, err
 	}
 	c.Log.Info("oauth account connected", "provider", p.ID, "account_id", acctID, "connection_id", conn.ID)
 	c.Jobs.SyncGearOnConnect(ctx, acctID)
