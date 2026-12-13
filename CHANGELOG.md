@@ -6,6 +6,13 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Servers or `cairn migrate` runs that start at the same time no longer race
+  through the same migrations, where one could fail with a duplicate-key
+  error. They take turns through a lock row in a new `goose_lock` table, which
+  is created on the next migration and also works behind PgBouncer in
+  transaction mode. A waiting run gives up after 5 minutes.
+
 ## [0.7.7] — 2026-12-11
 
 Runs one migration (77, adds a nullable column; no downtime), no change to the

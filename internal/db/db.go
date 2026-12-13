@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 	"github.com/pressly/goose/v3/database"
+	"github.com/pressly/goose/v3/lock"
 	pgxuuid "github.com/vgarvardt/pgx-google-uuid/v5"
 
 	"github.com/opencairn-org/cairn-core/internal/db/migrations"
@@ -178,7 +179,7 @@ func EnsureSchemaCurrent(ctx context.Context, pool *pgxpool.Pool) (SchemaState, 
 // MigrateUp applies all pending migrations and returns the results, one
 // per migration applied (empty slice if already up to date).
 func MigrateUp(ctx context.Context, pool *pgxpool.Pool) ([]*goose.MigrationResult, error) {
-	provider, db, err := newProvider(pool)
+	provider, db, err := newMigrator(pool)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +189,7 @@ func MigrateUp(ctx context.Context, pool *pgxpool.Pool) ([]*goose.MigrationResul
 
 // MigrateDown rolls back the most recently applied migration.
 func MigrateDown(ctx context.Context, pool *pgxpool.Pool) (*goose.MigrationResult, error) {
-	provider, db, err := newProvider(pool)
+	provider, db, err := newMigrator(pool)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +199,7 @@ func MigrateDown(ctx context.Context, pool *pgxpool.Pool) (*goose.MigrationResul
 
 // MigrateDownTo rolls back to and including the named version.
 func MigrateDownTo(ctx context.Context, pool *pgxpool.Pool, version int64) ([]*goose.MigrationResult, error) {
-	provider, db, err := newProvider(pool)
+	provider, db, err := newMigrator(pool)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +216,7 @@ func MigrateDownTo(ctx context.Context, pool *pgxpool.Pool, version int64) ([]*g
 // iteration but a caller using this against production data should think
 // twice.
 func MigrateRedo(ctx context.Context, pool *pgxpool.Pool) (*goose.MigrationResult, error) {
-	provider, db, err := newProvider(pool)
+	provider, db, err := newMigrator(pool)
 	if err != nil {
 		return nil, err
 	}
@@ -250,6 +251,18 @@ func MigrateVersion(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 // internals
 // ----------------------------------------------------------------------------
 
+// newMigrator is newProvider for calls that change the schema: a lock row in
+// goose_lock makes concurrent runs take turns. A table lock rather than an
+// advisory one, which breaks behind PgBouncer in transaction mode. Waiters
+// give up after 5 minutes; a crashed holder's lease expires after 30 seconds.
+func newMigrator(pool *pgxpool.Pool) (*goose.Provider, *sql.DB, error) {
+	locker, err := lock.NewPostgresTableLocker(lock.WithTableLockTimeout(time.Second, 300))
+	if err != nil {
+		return nil, nil, fmt.Errorf("build migration lock: %w", err)
+	}
+	return newProvider(pool, goose.WithLocker(locker))
+}
+
 // newProvider builds a goose Provider over the embedded migration FS. Goose
 // requires a *sql.DB; the returned *sql.DB must be closed by the caller (it
 // opens its own connections and does NOT touch the app pgxpool).
@@ -262,12 +275,12 @@ func MigrateVersion(ctx context.Context, pool *pgxpool.Pool) (int64, error) {
 // text, which it only sees under the simple protocol. We open a dedicated
 // *sql.DB from a copy of the pool's connection config with the exec mode
 // overridden, so the app pool's runtime queries keep the extended protocol.
-func newProvider(pool *pgxpool.Pool) (*goose.Provider, *sql.DB, error) {
+func newProvider(pool *pgxpool.Pool, opts ...goose.ProviderOption) (*goose.Provider, *sql.DB, error) {
 	connCfg := pool.Config().ConnConfig.Copy()
 	connCfg.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 
 	db := stdlib.OpenDB(*connCfg)
-	provider, err := goose.NewProvider(database.DialectPostgres, db, migrations.FS)
+	provider, err := goose.NewProvider(database.DialectPostgres, db, migrations.FS, opts...)
 	if err != nil {
 		_ = db.Close()
 		return nil, nil, fmt.Errorf("build goose provider: %w", err)
