@@ -6,18 +6,29 @@ module github.com/opencairn-org/cairn-core
 // 1.26), -30% cgo overhead (relevant if/when we add a FIT parser via
 // cgo), and the new `new(expr)` allocator syntax that we use in a few
 // recompute paths.
-go 1.26.10
+go 1.27.0
 
 // Minimum patched toolchain: CI and the release build switch to it when their image lags.
 toolchain go1.27.5
 
 require (
+	connectrpc.com/connect/v2 v2.2.0
+	github.com/aws/aws-sdk-go-v2 v1.49.1
+	github.com/aws/aws-sdk-go-v2/credentials v1.21.10
+	github.com/aws/aws-sdk-go-v2/service/s3 v1.118.0
+	github.com/aws/smithy-go v1.29.0
+	github.com/bbrks/go-blurhash v1.2.0
+	github.com/coreos/go-oidc/v3 v3.22.0
+	github.com/go-jose/go-jose/v4 v4.1.9
+	github.com/go-webauthn/webauthn v0.18.2
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	// Direct dependencies pinned to current stable as of May 2026.
 	// After fresh checkout run `go mod tidy` to resolve indirect deps.
 
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
-	github.com/nats-io/jwt/v2 v2.8.3
+	github.com/nats-io/jwt/v2 v2.9.0
+	github.com/nats-io/nats-server/v2 v2.15.3
 
 	// NATS stack — added for the worker-control-plane + dynamic
 	// enrollment work (see docs/architecture.md §1-§5 + §4.5).
@@ -28,35 +39,21 @@ require (
 	//
 	// Versions are the latest stable as of May 2026.
 	github.com/nats-io/nats.go v1.56.0
-	github.com/nats-io/nkeys v0.4.18
+	github.com/nats-io/nkeys v0.5.0
 	github.com/pressly/goose/v3 v3.30.2
-	github.com/spf13/cobra v1.10.2
-	github.com/vgarvardt/pgx-google-uuid/v5 v5.6.0
-	golang.org/x/crypto v0.60.0
-)
-
-require (
-	connectrpc.com/connect/v2 v2.1.0
-	github.com/aws/aws-sdk-go-v2 v1.49.1
-	github.com/aws/aws-sdk-go-v2/credentials v1.21.9
-	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.2
-	github.com/aws/smithy-go v1.29.0
-	github.com/bbrks/go-blurhash v1.2.0
-	github.com/coreos/go-oidc/v3 v3.22.0
-	github.com/go-jose/go-jose/v4 v4.1.9
-	github.com/go-webauthn/webauthn v0.18.2
-	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/nats-io/nats-server/v2 v2.15.3
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
 	github.com/sethvargo/go-envconfig/v2 v2.0.0
+	github.com/spf13/cobra v1.10.2
 	github.com/tormoder/fit v0.15.0
 	github.com/twpayne/go-polyline v1.1.2
+	github.com/vgarvardt/pgx-google-uuid/v5 v5.6.0
 	github.com/wneessen/go-mail v0.8.2
-	golang.org/x/image v0.48.0
-	golang.org/x/mod v0.43.0
+	golang.org/x/crypto v0.61.0
+	golang.org/x/image v0.49.0
+	golang.org/x/mod v0.44.0
 	golang.org/x/oauth2 v0.38.0
-	golang.org/x/text v0.44.0
+	golang.org/x/text v0.45.0
 	google.golang.org/protobuf v1.36.12
 )
 
@@ -74,6 +71,7 @@ require (
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/client9/misspell v0.3.4 // indirect
+	github.com/coder/websocket v1.8.15 // indirect
 	github.com/fxamacker/cbor/v2 v2.9.4 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/go-webauthn/x v0.3.1 // indirect
@@ -100,10 +98,10 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/exp/typeparams v0.0.0-20221208152030-732eee02a75a // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/telemetry v0.0.0-20261009151841-97e8ea77aa2a // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb // indirect
 	golang.org/x/time v0.16.0 // indirect
-	golang.org/x/tools v0.52.0 // indirect
+	golang.org/x/tools v0.53.0 // indirect
 	golang.org/x/tools/go/expect v0.1.1-deprecated // indirect
 	honnef.co/go/tools v0.4.2 // indirect
 	mvdan.cc/gofumpt v0.4.0 // indirect
