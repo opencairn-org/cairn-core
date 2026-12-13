@@ -55,9 +55,12 @@ older / newer).
 - **Single-node**: set `CAIRN_DATABASE_AUTO_MIGRATE=true` — startup applies
   pending migrations, then serves.
 - **Multi-replica**: leave AUTO_MIGRATE **off**. Run `cairn migrate up` as a
-  discrete pipeline step (a pre-deploy job) before rolling out the new binary,
-  so two replicas never race the same migration. The binary refuses to start
-  against an older schema, which gates the rollout safely.
+  discrete pipeline step (a pre-deploy job) before rolling out the new binary.
+  The binary refuses to start against an older schema, which gates the rollout
+  safely.
+- Concurrent runs take turns through a lock row in the `goose_lock` table,
+  which also works behind PgBouncer. A waiting run gives up after 5 minutes; if
+  the migrating process dies, the next one takes over within 30 seconds.
 - TimescaleDB note: migrations run on a dedicated **simple-protocol** pgx
   connection (continuous-aggregate DDL fails over the default prepared
   protocol) — already handled in `db.go`, but relevant if you run migrations

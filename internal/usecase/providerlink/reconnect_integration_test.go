@@ -15,7 +15,6 @@ import (
 	"github.com/opencairn-org/cairn-core/internal/adapter/secondary/postgres"
 	"github.com/opencairn-org/cairn-core/internal/auth"
 	"github.com/opencairn-org/cairn-core/internal/db"
-	"github.com/opencairn-org/cairn-core/internal/db/dbtest"
 	"github.com/opencairn-org/cairn-core/internal/domain"
 	"github.com/opencairn-org/cairn-core/internal/port"
 )
@@ -57,7 +56,7 @@ func newPGConnFixture(t *testing.T) pgConnFixture {
 		t.Fatalf("open test db: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	if err := dbtest.MigrateUp(ctx, pool); err != nil {
+	if _, err := db.MigrateUp(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
 	sb, err := auth.NewSecretBoxFromMasterKey("dGVzdC1tYXN0ZXIta2V5LTMyLWJ5dGVzLWxvbmctISE=")
