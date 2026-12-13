@@ -30,10 +30,9 @@
       "groupName": "go modules (non-major)"
     },
     {
-      "description": "Go major versions change the module path and need a code migration; never automerge them.",
+      "description": "Go major versions change the module path and need a code migration.",
       "matchDatasources": ["go"],
       "matchUpdateTypes": ["major"],
-      "automerge": false,
       "addLabels": ["needs-migration"]
     },
     {
