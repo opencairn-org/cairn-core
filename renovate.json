@@ -11,7 +11,6 @@
   "automerge": true,
   "postUpdateOptions": ["gomodTidy"],
   "constraints": { "npm": "^11" },
-  "platformAutomerge": false,
   "lockFileMaintenance": { "enabled": true },
   "labels": ["dependencies"],
   "rebaseWhen": "behind-base-branch",
