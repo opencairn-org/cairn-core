@@ -14,8 +14,9 @@ name: Build & push build-base toolchain image
 #
 # Because it's slow to build and rarely changes, this runs only when the
 # Dockerfile (or this workflow) changes, on a v* tag, or on manual dispatch —
-# NOT on every push. Downstream pins the image by the `:1` tag; bump BASE_TAG
-# here AND the `:1` refs in the Dockerfiles/workflows when a tool version moves.
+# NOT on every push; on other pull requests the job is skipped. Downstream pins
+# the image by the `:1` tag; bump BASE_TAG here AND the `:1` refs in the
+# Dockerfiles/workflows when a tool version moves.
 #
 # Registry: ghcr.io/opencairn-org/cairn-build-base
 # Auth: the built-in GITHUB_TOKEN (packages: write) — no extra secret needed.
@@ -34,9 +35,6 @@ on:
     tags: ['v*']
   # PRs that touch the toolchain build it as a gate (no push — see below).
   pull_request:
-    paths:
-      - docker/Dockerfile.build-base
-      - .github/workflows/build-base.yml
   workflow_dispatch:
 
 concurrency:
@@ -54,8 +52,32 @@ env:
   BASE_TAG: "1"
 
 jobs:
+  # main requires build-push, so it has to report on every pull request: a path filter
+  # on the trigger would leave the others waiting for it. A skipped job counts as
+  # passed; when this one fails, build-push runs.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the merge commit and the base it is compared with
+      - id: diff
+        run: |
+          if git diff --quiet HEAD^1 HEAD -- docker/Dockerfile.build-base .github/workflows/build-base.yml; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build-push:
     name: Build & push cairn-build-base
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # id-token/attestations for keyless cosign signing + GitHub provenance.
