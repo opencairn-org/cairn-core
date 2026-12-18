@@ -278,7 +278,7 @@ run: ## run the server with dev.env if present
 # ----------------------------------------------------------------------------
 DEV_COMPOSE := docker compose -f docker-compose.dev.yml
 # renovate: datasource=go depName=github.com/air-verse/air
-AIR_VERSION ?= v1.67.6
+AIR_VERSION ?= v1.67.7
 AIR         := $(GO) run github.com/air-verse/air@$(AIR_VERSION)
 
 dev-up:
