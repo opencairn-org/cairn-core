@@ -45,7 +45,7 @@ GOVULNCHECK_VERSION   ?= v1.11.0
 # renovate: datasource=go depName=github.com/google/go-licenses/v2
 GO_LICENSES_VERSION   ?= v2.0.1
 # renovate: datasource=go depName=github.com/go-gremlins/gremlins
-GREMLINS_VERSION      ?= v0.10.0
+GREMLINS_VERSION      ?= v0.10.1
 # Mutation test efficacy floor for the pure domain package (58.8% today).
 MUTATION_MIN ?= 55
 # renovate: datasource=go depName=github.com/fleetlint/fleetlint
