@@ -161,6 +161,11 @@ type ActivityReader interface {
 		filter ActivityListFilter,
 	) (activities []domain.Activity, matched int, err error)
 
+	// ListMultisportLegs returns the user's activities of one multisport
+	// group ordered by leg index, transitions included. Soft-deleted legs
+	// are excluded.
+	ListMultisportLegs(ctx context.Context, userID domain.UserID, group string) ([]domain.Activity, error)
+
 	// ListFollowingFeed returns a reverse-chronological page of activities
 	// owned by users the viewer follows (accepted edges), restricted to
 	// non-private activities. Soft-deleted rows excluded.
@@ -215,6 +220,19 @@ type SourceReader interface {
 	// for audit/recovery (the merge pipeline uses ListSourcesForActivity,
 	// which excludes them).
 	ListAllSourcesForActivity(ctx context.Context, id domain.ActivityID) ([]domain.ActivitySource, error)
+
+	// FindUserSourceByExternalID is FindSourceByExternalID restricted to one
+	// user's sources. Ingest dedups with it: sources without an external
+	// account (file uploads, manual entries) share the (provider, NULL) bucket
+	// across users, so the same file uploaded by two users must not resolve
+	// to the first user's source.
+	FindUserSourceByExternalID(
+		ctx context.Context,
+		userID domain.UserID,
+		provider string,
+		externalAccountID *domain.ExternalAccountID,
+		externalID string,
+	) (domain.ActivitySource, error)
 
 	// FindSourceByExternalID resolves a source's identity: exact match on
 	// (provider, external_account_id, external_id). Returns domain.ErrNotFound

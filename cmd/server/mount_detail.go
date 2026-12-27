@@ -55,7 +55,7 @@ func mountContent(mux *http.ServeMux, app *App, cfg *config.Config, logger *slog
 func mountDetail(mux *http.ServeMux, app *App, cfg *config.Config, logger *slog.Logger) {
 	auth, access := restAuth(app), detailAccess(app)
 	(&rest.DetailHandlers{
-		Auth: auth, Access: access, Details: app.Details, Exports: app.Exports, Log: logger,
+		Auth: auth, Access: access, Details: app.Details, Exports: app.Exports, Legs: app.Activities, Log: logger,
 		Streams: app.Streams != nil, Segments: app.Segments != nil,
 	}).Mount(mux)
 	(&rest.MapImageHandlers{Auth: auth, Access: access, Shares: app.Shares, Images: detailMapImages(app, cfg.Map, logger)}).Mount(mux)

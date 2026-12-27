@@ -146,6 +146,26 @@ type ActivitySourcePayload struct {
 	// GearUnknown: the worker could not look the gear up (not a "no gear");
 	// a re-import keeps the source's previous gear.
 	GearUnknown bool
+
+	// Multisport marks the source as one leg of a multisport recording; nil
+	// on single-sport sources.
+	Multisport *MultisportRef
+}
+
+// MultisportRef places a source or activity inside a multisport event: the
+// legs (one activity each, transitions included) share Group.
+type MultisportRef struct {
+	// Group is unique per user; sources of different providers describing the
+	// same event carry different groups, the activity takes one of them.
+	Group string
+	// LegIndex is 1-based; LegCount is the number of legs as recorded.
+	LegIndex int
+	LegCount int
+}
+
+// Valid reports whether the reference names a leg.
+func (m *MultisportRef) Valid() bool {
+	return m != nil && m.Group != "" && m.LegIndex >= 1 && m.LegCount >= m.LegIndex
 }
 
 // ActivityLap is a per-lap summary record. Same per-source flag and merge

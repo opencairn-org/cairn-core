@@ -70,6 +70,10 @@ type Activity struct {
 	// (moderation). Independent of Privacy and soft-delete.
 	HiddenByAdmin bool
 
+	// Multisport is set on the legs of a multisport event; derived from the
+	// sources on every merge (see mergeMultisport), never edited.
+	Multisport *MultisportRef
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 	DeletedAt *time.Time

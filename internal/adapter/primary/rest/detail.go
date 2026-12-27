@@ -1,9 +1,11 @@
 package rest
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
 	"github.com/opencairn-org/cairn-core/internal/domain/streamalign"
@@ -14,6 +16,7 @@ import (
 // DetailHandlers serve the owner's per-activity detail reads.
 //
 //	GET /api/activities/{id}/laps            provider-reported laps (richest source)
+//	GET /api/activities/{id}/legs            the legs of its multisport event, in order
 //	GET /api/activities/{id}/zones           time-in-zone as of the activity's date   (Streams)
 //	GET /api/activities/{id}/merged-stream   best source per channel on one grid       (Streams)
 //	GET /api/activities/{id}/similar         activities over the same route            (Segments)
@@ -24,14 +27,23 @@ type DetailHandlers struct {
 	Access  *view.ActivityAccess
 	Details *view.Details
 	Exports *activityexport.Exports
-	Log     *slog.Logger
+	// Legs reads the activities of a multisport group; nil → no legs.
+	Legs MultisportLegLister
+	Log  *slog.Logger
 	// Streams / Segments gate the routes whose subsystem is wired.
 	Streams, Segments bool
+}
+
+// MultisportLegLister lists a user's activities of one multisport group in
+// leg order; port.ActivityReader satisfies it.
+type MultisportLegLister interface {
+	ListMultisportLegs(ctx context.Context, userID domain.UserID, group string) ([]domain.Activity, error)
 }
 
 // Mount registers the routes.
 func (h *DetailHandlers) Mount(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/activities/{id}/laps", h.laps)
+	mux.HandleFunc("GET /api/activities/{id}/legs", h.legs)
 	if h.Streams {
 		mux.HandleFunc("GET /api/activities/{id}/zones", h.zones)
 		mux.HandleFunc("GET /api/activities/{id}/merged-stream", h.mergedStream)
@@ -83,6 +95,37 @@ func (h *DetailHandlers) laps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"laps": detailLapsJSON(laps)})
+}
+
+// legs lists the legs of the activity's multisport event, transitions
+// included; empty when it is not part of one.
+func (h *DetailHandlers) legs(w http.ResponseWriter, r *http.Request) {
+	act, ok := h.owned(w, r)
+	if !ok {
+		return
+	}
+	out := []map[string]any{}
+	if h.Legs != nil && act.Multisport.Valid() {
+		legs, err := h.Legs.ListMultisportLegs(r.Context(), act.UserID, act.Multisport.Group)
+		if err != nil {
+			http.Error(w, "load failed", http.StatusInternalServerError)
+			return
+		}
+		for _, leg := range legs {
+			out = append(out, map[string]any{
+				"id":                 leg.ID.String(),
+				"leg_index":          leg.Multisport.LegIndex,
+				"type":               string(leg.Type),
+				"title":              leg.Title,
+				"start_time":         leg.StartTime.UTC().Format(time.RFC3339),
+				"elapsed_duration_s": int64(leg.ElapsedDuration.Seconds()),
+				"moving_duration_s":  int64(leg.MovingDuration.Seconds()),
+				"distance_m":         leg.Summary.DistanceM,
+				"current":            leg.ID == act.ID,
+			})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"legs": out})
 }
 
 // detailLapsJSON renders laps, defaulting index to position.

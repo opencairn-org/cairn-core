@@ -52,6 +52,13 @@ func activityToProto(a domain.Activity, sources []domain.ActivitySource) *v1.Act
 	if a.DeletedAt != nil {
 		out.DeletedAt = timestamppb.New(*a.DeletedAt)
 	}
+	if a.Multisport.Valid() {
+		out.Multisport = &v1.MultisportRef{
+			Group:    a.Multisport.Group,
+			LegIndex: connectClampInt32(a.Multisport.LegIndex),
+			LegCount: connectClampInt32(a.Multisport.LegCount),
+		}
+	}
 	if len(sources) > 0 {
 		out.Sources = make([]*v1.ActivitySource, len(sources))
 		for i, s := range sources {
@@ -185,6 +192,8 @@ func activityTypeToProto(t domain.ActivityType) v1.ActivityType {
 		return v1.ActivityType_ACTIVITY_TYPE_ELLIPTICAL
 	case domain.ActivityTypeWheelchair:
 		return v1.ActivityType_ACTIVITY_TYPE_WHEELCHAIR
+	case domain.ActivityTypeTransition:
+		return v1.ActivityType_ACTIVITY_TYPE_TRANSITION
 	}
 	return v1.ActivityType_ACTIVITY_TYPE_UNSPECIFIED
 }
@@ -230,6 +239,8 @@ func activityTypeFromProto(t v1.ActivityType) (domain.ActivityType, bool) {
 		return domain.ActivityTypeElliptical, true
 	case v1.ActivityType_ACTIVITY_TYPE_WHEELCHAIR:
 		return domain.ActivityTypeWheelchair, true
+	case v1.ActivityType_ACTIVITY_TYPE_TRANSITION:
+		return domain.ActivityTypeTransition, true
 	}
 	return "", false
 }

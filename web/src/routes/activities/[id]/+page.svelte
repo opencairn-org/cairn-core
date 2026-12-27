@@ -150,6 +150,12 @@
 		} catch (e) {
 			lapsFailure = loadFailure(e);
 		}
+		try {
+			const b = await optionalJSON<{ legs?: Leg[] }>(`/api/activities/${a.id}/legs`);
+			legs = b?.legs ?? [];
+		} catch {
+			legs = []; // the strip is an extra; the page stands without it
+		}
 		await loadAttachments();
 	});
 
@@ -166,6 +172,19 @@
 		elevation_gain_m: number | null;
 	};
 	let laps = $state<Lap[]>([]);
+
+	// The legs of the multisport event this activity belongs to (transitions
+	// included), in order; empty when it is not part of one.
+	type Leg = {
+		id: string;
+		leg_index: number;
+		type: string;
+		elapsed_duration_s: number;
+		distance_m: number | null;
+		current: boolean;
+	};
+	let legs = $state<Leg[]>([]);
+	const currentLeg = $derived(legs.find((l) => l.current));
 	const anyLapPower = $derived(laps.some((l) => l.avg_power != null));
 
 	// Distinct colour per zone index (Z1 cool → Z7 hot).
@@ -376,6 +395,43 @@
 			</div>
 		</div>
 	</header>
+
+	{#if legs.length > 1 && currentLeg}
+		<!-- Multisport: this activity is one leg; link the others. Full page loads,
+		     because the detail page loads its extras once per mount. -->
+		<nav aria-label={m.multisport_title()}>
+			<h2 class="mb-2 text-sm font-medium text-zinc-300">
+				{m.multisport_title()}
+				<span class="text-zinc-600">
+					· {m.multisport_leg_of({ leg: currentLeg.leg_index, legs: legs.length })}
+				</span>
+			</h2>
+			<ol class="flex flex-wrap gap-2">
+				{#each legs as leg (leg.id)}
+					<li>
+						<a
+							href={`/activities/${leg.id}`}
+							data-sveltekit-reload
+							aria-current={leg.current ? 'page' : undefined}
+							class="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm {leg.current
+								? 'border-accent-500/60 bg-accent-500/10 text-zinc-100'
+								: 'border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'}"
+						>
+							<SportIcon type={leg.type} size={16} />
+							<span class="capitalize">
+								{leg.type === 'transition' ? m.multisport_transition() : leg.type}
+							</span>
+							<span class="tabular-nums text-zinc-500">
+								{formatDuration(leg.elapsed_duration_s)}{leg.distance_m
+									? ` · ${formatDistance(leg.distance_m)}`
+									: ''}
+							</span>
+						</a>
+					</li>
+				{/each}
+			</ol>
+		</nav>
+	{/if}
 
 	<!-- Primary stats: the four headline numbers. -->
 	<dl

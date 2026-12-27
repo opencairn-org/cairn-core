@@ -88,13 +88,34 @@ func (r *Runner) purgeSoftDeleted(ctx context.Context, id string, users []domain
 			}
 			keys, err := r.Repo.HardDeleteActivity(ctx, aid)
 			r.progress(id, err != nil)
-			r.deleteBlobs(ctx, keys)
+			r.deleteBlobs(ctx, r.unreferenced(ctx, keys))
 		}
 		if len(ids) < pageSize {
 			return ctx.Err()
 		}
 		after = ids[len(ids)-1]
 	}
+}
+
+// unreferenced drops the keys another source or attachment still points at:
+// the legs of a multisport upload share one original file, so deleting one
+// leg must leave it for the others. When the check fails nothing is deleted;
+// the blob collection picks up what is orphaned later.
+func (r *Runner) unreferenced(ctx context.Context, keys []string) []string {
+	if len(keys) == 0 {
+		return nil
+	}
+	referenced, err := r.Repo.ReferencedBlobKeys(ctx, keys)
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if !referenced[key] {
+			out = append(out, key)
+		}
+	}
+	return out
 }
 
 // deleteBlobs removes keys best-effort; a missing store or key is not an error.

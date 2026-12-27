@@ -154,6 +154,11 @@ const (
 	ActivityTypeTennis     ActivityType = "tennis"
 	ActivityTypeElliptical ActivityType = "elliptical"
 	ActivityTypeWheelchair ActivityType = "wheelchair" // wheelchair + handcycle
+
+	// ActivityTypeTransition is the change-over between two legs of a
+	// multisport event. It is not in AllActivityTypes: nobody picks it, it
+	// only arrives as a leg of a multisport recording (migration 00078).
+	ActivityTypeTransition ActivityType = "transition"
 )
 
 // AllActivityTypes is the iteration order used by UI listings and bulk ops.
@@ -172,11 +177,16 @@ func (t ActivityType) Valid() bool {
 		ActivityTypeWalk, ActivityTypeRow, ActivityTypeSki, ActivityTypeWorkout,
 		ActivityTypeSnowboard, ActivityTypeSkate, ActivityTypeKayak, ActivityTypeSUP,
 		ActivityTypeSurf, ActivityTypeGolf, ActivityTypeClimb, ActivityTypeTennis,
-		ActivityTypeElliptical, ActivityTypeWheelchair:
+		ActivityTypeElliptical, ActivityTypeWheelchair, ActivityTypeTransition:
 		return true
 	}
 	return false
 }
+
+// Countable reports whether activities of this type count as activities of
+// their own: in lists, totals, statistics, records, feeds and the quota. A
+// transition is only ever shown as a leg of its multisport event.
+func (t ActivityType) Countable() bool { return t != ActivityTypeTransition }
 
 // ---------------------------------------------------------------------------
 // Discipline — orthogonal sub-classification

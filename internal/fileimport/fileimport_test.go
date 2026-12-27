@@ -21,11 +21,24 @@ const tcx = `<?xml version="1.0"?>
 <Trackpoint><Time>2026-01-01T08:01:00Z</Time><DistanceMeters>250</DistanceMeters><HeartRateBpm><Value>160</Value></HeartRateBpm></Trackpoint>
 </Track></Lap></Activity></Activities></TrainingCenterDatabase>`
 
-func TestParseGPX(t *testing.T) {
-	p, st, err := Parse("ride.gpx", []byte(gpx))
+// parseOne parses a file expected to hold exactly one activity.
+func parseOne(t *testing.T, name string, raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream) {
+	t.Helper()
+	legs, err := Parse(name, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(legs) != 1 {
+		t.Fatalf("%s: %d legs, want 1", name, len(legs))
+	}
+	if legs[0].Payload.GetMultisportLegCount() != 0 {
+		t.Errorf("%s: single activity marked as a multisport leg", name)
+	}
+	return legs[0].Payload, legs[0].Stream
+}
+
+func TestParseGPX(t *testing.T) {
+	p, st := parseOne(t, "ride.gpx", []byte(gpx))
 	if p.GetType() != cairnv1.ActivityType_ACTIVITY_TYPE_RIDE || p.GetTitle() != "Morning Ride" {
 		t.Errorf("type/title: %v %q", p.GetType(), p.GetTitle())
 	}
@@ -45,10 +58,7 @@ func TestParseGPX(t *testing.T) {
 }
 
 func TestParseTCXBySniffing(t *testing.T) {
-	p, st, err := Parse("export.xml", []byte(tcx))
-	if err != nil {
-		t.Fatal(err)
-	}
+	p, st := parseOne(t, "export.xml", []byte(tcx))
 	if p.GetType() != cairnv1.ActivityType_ACTIVITY_TYPE_RUN || p.GetTitle() != "Imported Activity" {
 		t.Errorf("type/title: %v %q", p.GetType(), p.GetTitle())
 	}
@@ -63,7 +73,7 @@ func TestParseRejects(t *testing.T) {
 		"empty.gpx": `<gpx></gpx>`,
 		"bad.fit":   "0123456789ab",
 	} {
-		if _, _, err := Parse(name, []byte(raw)); err == nil {
+		if _, err := Parse(name, []byte(raw)); err == nil {
 			t.Errorf("%s: parsed", name)
 		}
 	}

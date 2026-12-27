@@ -66,6 +66,10 @@ enum ActivityType {
   ACTIVITY_TYPE_TENNIS = 16;      // racket sports (tennis, squash, badminton, …)
   ACTIVITY_TYPE_ELLIPTICAL = 17;
   ACTIVITY_TYPE_WHEELCHAIR = 18;  // wheelchair + handcycle
+  // The change-over between two legs of a multisport event (T1, T2). Only
+  // occurs as a leg of a multisport group; left out of lists, totals,
+  // statistics, records, feeds and the activity quota.
+  ACTIVITY_TYPE_TRANSITION = 19;
 }
 
 enum Discipline {
@@ -189,6 +193,19 @@ message Activity {
   // No gear attached and the user has not decided "no gear" either, while
   // they do own gear: a hint to prompt for it. False when the user has no gear.
   bool gear_unset = 35;
+  // Set on the legs of a multisport event (one activity per leg, e.g. swim,
+  // transition, ride, transition, run). Absent on every other activity.
+  optional MultisportRef multisport = 36;
+}
+
+// Where an activity sits inside a multisport event.
+message MultisportRef {
+  // Opaque key shared by the legs of one event, unique per user.
+  string group = 1;
+  // 1-based position of this leg in the event.
+  int32 leg_index = 2;
+  // Number of legs the event had when it was recorded, transitions included.
+  int32 leg_count = 3;
 }
 
 enum Privacy {
@@ -370,6 +387,13 @@ message ActivitySourcePayload {
   // The worker could not look the gear up (lookup disabled or failed); not
   // "no gear". Core keeps the source's previous gear on a re-import.
   bool gear_unknown = 24;
+  // Multisport: a recording with several sport legs is delivered as one
+  // ImportedActivity per leg, each carrying the same group key (unique per
+  // user and provider, e.g. the provider's id of the whole event), its
+  // 1-based leg_index and the total leg_count. Empty on single-sport sources.
+  string multisport_group = 25;
+  int32 multisport_leg_index = 26;
+  int32 multisport_leg_count = 27;
 }
 
 message ActivityLap {
@@ -662,9 +686,10 @@ service ActivityService {
   // Scope: activities:write.
   rpc PresignActivityUpload(PresignActivityUploadRequest) returns (PresignActivityUploadResponse);
 
-  // Step 2 of a manual file upload (FIT/GPX/TCX). Returns a job id; the
-  // generic-fit-parser worker processes the upload, dedup happens
-  // afterwards. UI surfaces progress via StreamActivityEvents.
+  // Step 2 of a manual file upload (FIT/GPX/TCX). The file is parsed and
+  // ingested before the call returns. Laps, pauses and the sport come from
+  // the file; a FIT file with several sessions or a TCX file with several
+  // activities becomes one activity per leg, linked as a multisport event.
   // Scope: activities:write.
   rpc UploadActivity(UploadActivityRequest) returns (UploadActivityResponse);
 
@@ -694,6 +719,14 @@ service ActivityService {
   // metrics a progression view needs, the reference activity included.
   // Scope: activities:read.
   rpc ListSimilarActivities(ListSimilarActivitiesRequest) returns (ListSimilarActivitiesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+
+  // The legs of the multisport event the activity belongs to, in order,
+  // the activity itself and transitions included. Empty when the activity
+  // is not part of one. Owner only.
+  // Scope: activities:read.
+  rpc ListMultisportLegs(ListMultisportLegsRequest) returns (ListMultisportLegsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
 
@@ -1118,10 +1151,14 @@ message UploadActivityRequest {
   repeated string tags = 6;
 }
 message UploadActivityResponse {
+  // Always empty: ingest is synchronous.
   string job_id = 1;
-  // Empty until the job completes. Use StreamActivityEvents to await
-  // ACTIVITY_EVENT_TYPE_ACTIVITY_CREATED with the resulting activity_id.
+  // The resulting activity; for a multisport file the first leg.
   string activity_id = 2;
+  // Every activity the file produced, in leg order: one entry for a
+  // single-sport file, one per leg (transitions included) for a multisport
+  // file.
+  repeated string activity_ids = 3;
 }
 
 // ---- Per-activity detail reads ----
@@ -1193,6 +1230,14 @@ message ActivitySegmentEffort {
 }
 message ListActivitySegmentEffortsResponse {
   repeated ActivitySegmentEffort efforts = 1;
+}
+
+message ListMultisportLegsRequest {
+  string activity_id = 1;
+}
+message ListMultisportLegsResponse {
+  // Ordered by leg_index. Legs deleted since the recording are missing.
+  repeated Activity legs = 1;
 }
 
 message ListSimilarActivitiesRequest {

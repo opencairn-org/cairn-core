@@ -90,11 +90,21 @@ func (h *ImportHandlers) upload(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	// activity_ids lists every activity the file produced, in leg order: one
+	// for a single-sport file, one per leg for a multisport file.
+	ids := make([]string, 0, len(out.Legs))
+	for _, leg := range out.Legs {
+		ids = append(ids, leg.ActivityID.String())
+	}
+	if len(ids) == 0 {
+		ids = append(ids, out.ActivityID.String())
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"activity_id": out.ActivityID.String(),
-		"source_id":   out.SourceID.String(),
-		"action":      out.Action,
-		"filename":    filename,
+		"activity_id":  out.ActivityID.String(),
+		"activity_ids": ids,
+		"source_id":    out.SourceID.String(),
+		"action":       out.Action,
+		"filename":     filename,
 	})
 }
 

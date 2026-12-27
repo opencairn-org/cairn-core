@@ -47,6 +47,10 @@ type payloadJSON struct {
 	GearExternalID string `json:"gear_external_id,omitempty"`
 	GearName       string `json:"gear_name,omitempty"`
 	GearUnknown    bool   `json:"gear_unknown,omitempty"`
+
+	MultisportGroup    string `json:"multisport_group,omitempty"`
+	MultisportLegIndex int    `json:"multisport_leg_index,omitempty"`
+	MultisportLegCount int    `json:"multisport_leg_count,omitempty"`
 }
 
 type summaryJSON struct {
@@ -120,6 +124,9 @@ func encodePayload(p domain.ActivitySourcePayload) ([]byte, error) {
 		GearName:         p.GearName,
 		GearUnknown:      p.GearUnknown,
 	}
+	if p.Multisport.Valid() {
+		w.MultisportGroup, w.MultisportLegIndex, w.MultisportLegCount = p.Multisport.Group, p.Multisport.LegIndex, p.Multisport.LegCount
+	}
 	w.Laps = payloadLapsToJSON(p.Laps)
 	return json.Marshal(w)
 }
@@ -157,6 +164,9 @@ func decodePayload(b []byte) (domain.ActivitySourcePayload, error) {
 		GearExternalID:  w.GearExternalID,
 		GearName:        w.GearName,
 		GearUnknown:     w.GearUnknown,
+	}
+	if ref := (&domain.MultisportRef{Group: w.MultisportGroup, LegIndex: w.MultisportLegIndex, LegCount: w.MultisportLegCount}); ref.Valid() {
+		p.Multisport = ref
 	}
 	p.Laps = payloadLapsFromJSON(w.Laps)
 	return p, nil

@@ -69,10 +69,19 @@ func (i *Imports) Gate(ctx context.Context, userID domain.UserID) error {
 	return nil
 }
 
-// IngestUpload gates, checks the file size and ingests the file.
+// IngestUpload gates, checks the file size and ingests the file. The ingester
+// gets the remaining quota so a multisport file is refused whole when its
+// legs do not all fit.
 func (i *Imports) IngestUpload(ctx context.Context, in port.UploadInput) (port.UploadResult, error) {
 	if err := i.Gate(ctx, in.UserID); err != nil {
 		return port.UploadResult{}, err
+	}
+	if i.Quota != nil {
+		// A counting failure reads as no limit, like Gate.
+		if st, err := i.Quota.Status(ctx, in.UserID); err == nil && !st.Unlimited {
+			remaining := max(st.Limit-st.Used, 0)
+			in.QuotaRemaining = &remaining
+		}
 	}
 	if len(in.Raw) == 0 {
 		return port.UploadResult{}, port.NewActionError(port.ActionErrorInvalid, "empty file")

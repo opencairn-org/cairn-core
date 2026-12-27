@@ -28,6 +28,9 @@
 		tss: number | null;
 		start_place: string;
 		gear_unset: boolean;
+		// Position in a multisport event; absent when not part of one.
+		multisport_leg?: number;
+		multisport_legs?: number;
 	};
 	type Feed = {
 		total: number;
@@ -277,6 +280,17 @@
 								<span class="truncate font-medium">
 									{activity.title || `${humanize(activity.discipline || activity.type)} Activity`}
 								</span>
+								{#if activity.multisport_leg && activity.multisport_legs}
+									<span
+										class="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-300"
+										title={m.multisport_leg_of({
+											leg: activity.multisport_leg,
+											legs: activity.multisport_legs
+										})}
+									>
+										{m.multisport_badge()}
+									</span>
+								{/if}
 								{#if activity.gear_unset}
 									<span
 										class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-300"

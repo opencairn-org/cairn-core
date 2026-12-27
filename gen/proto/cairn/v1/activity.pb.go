@@ -112,6 +112,10 @@ const (
 	ActivityType_ACTIVITY_TYPE_TENNIS     ActivityType = 16 // racket sports (tennis, squash, badminton, …)
 	ActivityType_ACTIVITY_TYPE_ELLIPTICAL ActivityType = 17
 	ActivityType_ACTIVITY_TYPE_WHEELCHAIR ActivityType = 18 // wheelchair + handcycle
+	// The change-over between two legs of a multisport event (T1, T2). Only
+	// occurs as a leg of a multisport group; left out of lists, totals,
+	// statistics, records, feeds and the activity quota.
+	ActivityType_ACTIVITY_TYPE_TRANSITION ActivityType = 19
 )
 
 // Enum value maps for ActivityType.
@@ -136,6 +140,7 @@ var (
 		16: "ACTIVITY_TYPE_TENNIS",
 		17: "ACTIVITY_TYPE_ELLIPTICAL",
 		18: "ACTIVITY_TYPE_WHEELCHAIR",
+		19: "ACTIVITY_TYPE_TRANSITION",
 	}
 	ActivityType_value = map[string]int32{
 		"ACTIVITY_TYPE_UNSPECIFIED": 0,
@@ -157,6 +162,7 @@ var (
 		"ACTIVITY_TYPE_TENNIS":      16,
 		"ACTIVITY_TYPE_ELLIPTICAL":  17,
 		"ACTIVITY_TYPE_WHEELCHAIR":  18,
+		"ACTIVITY_TYPE_TRANSITION":  19,
 	}
 )
 
@@ -960,7 +966,7 @@ func (x ActivityFilter_Flag) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ActivityFilter_Flag.Descriptor instead.
 func (ActivityFilter_Flag) EnumDescriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{13, 0}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{14, 0}
 }
 
 type Activity struct {
@@ -1036,7 +1042,10 @@ type Activity struct {
 	MapImageEtag string `protobuf:"bytes,34,opt,name=map_image_etag,json=mapImageEtag,proto3" json:"map_image_etag,omitempty"`
 	// No gear attached and the user has not decided "no gear" either, while
 	// they do own gear: a hint to prompt for it. False when the user has no gear.
-	GearUnset     bool `protobuf:"varint,35,opt,name=gear_unset,json=gearUnset,proto3" json:"gear_unset,omitempty"`
+	GearUnset bool `protobuf:"varint,35,opt,name=gear_unset,json=gearUnset,proto3" json:"gear_unset,omitempty"`
+	// Set on the legs of a multisport event (one activity per leg, e.g. swim,
+	// transition, ride, transition, run). Absent on every other activity.
+	Multisport    *MultisportRef `protobuf:"bytes,36,opt,name=multisport,proto3,oneof" json:"multisport,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1316,6 +1325,77 @@ func (x *Activity) GetGearUnset() bool {
 	return false
 }
 
+func (x *Activity) GetMultisport() *MultisportRef {
+	if x != nil {
+		return x.Multisport
+	}
+	return nil
+}
+
+// Where an activity sits inside a multisport event.
+type MultisportRef struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Opaque key shared by the legs of one event, unique per user.
+	Group string `protobuf:"bytes,1,opt,name=group,proto3" json:"group,omitempty"`
+	// 1-based position of this leg in the event.
+	LegIndex int32 `protobuf:"varint,2,opt,name=leg_index,json=legIndex,proto3" json:"leg_index,omitempty"`
+	// Number of legs the event had when it was recorded, transitions included.
+	LegCount      int32 `protobuf:"varint,3,opt,name=leg_count,json=legCount,proto3" json:"leg_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MultisportRef) Reset() {
+	*x = MultisportRef{}
+	mi := &file_cairn_v1_activity_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MultisportRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MultisportRef) ProtoMessage() {}
+
+func (x *MultisportRef) ProtoReflect() protoreflect.Message {
+	mi := &file_cairn_v1_activity_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MultisportRef.ProtoReflect.Descriptor instead.
+func (*MultisportRef) Descriptor() ([]byte, []int) {
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *MultisportRef) GetGroup() string {
+	if x != nil {
+		return x.Group
+	}
+	return ""
+}
+
+func (x *MultisportRef) GetLegIndex() int32 {
+	if x != nil {
+		return x.LegIndex
+	}
+	return 0
+}
+
+func (x *MultisportRef) GetLegCount() int32 {
+	if x != nil {
+		return x.LegCount
+	}
+	return 0
+}
+
 type ActivitySummary struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	DistanceM        *float64               `protobuf:"fixed64,1,opt,name=distance_m,json=distanceM,proto3,oneof" json:"distance_m,omitempty"`
@@ -1349,7 +1429,7 @@ type ActivitySummary struct {
 
 func (x *ActivitySummary) Reset() {
 	*x = ActivitySummary{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[1]
+	mi := &file_cairn_v1_activity_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1361,7 +1441,7 @@ func (x *ActivitySummary) String() string {
 func (*ActivitySummary) ProtoMessage() {}
 
 func (x *ActivitySummary) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[1]
+	mi := &file_cairn_v1_activity_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1374,7 +1454,7 @@ func (x *ActivitySummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivitySummary.ProtoReflect.Descriptor instead.
 func (*ActivitySummary) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{1}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ActivitySummary) GetDistanceM() float64 {
@@ -1570,7 +1650,7 @@ type ActivitySource struct {
 
 func (x *ActivitySource) Reset() {
 	*x = ActivitySource{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[2]
+	mi := &file_cairn_v1_activity_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1582,7 +1662,7 @@ func (x *ActivitySource) String() string {
 func (*ActivitySource) ProtoMessage() {}
 
 func (x *ActivitySource) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[2]
+	mi := &file_cairn_v1_activity_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1595,7 +1675,7 @@ func (x *ActivitySource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivitySource.ProtoReflect.Descriptor instead.
 func (*ActivitySource) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{2}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ActivitySource) GetId() string {
@@ -1782,14 +1862,21 @@ type ActivitySourcePayload struct {
 	GearName string `protobuf:"bytes,23,opt,name=gear_name,json=gearName,proto3" json:"gear_name,omitempty"`
 	// The worker could not look the gear up (lookup disabled or failed); not
 	// "no gear". Core keeps the source's previous gear on a re-import.
-	GearUnknown   bool `protobuf:"varint,24,opt,name=gear_unknown,json=gearUnknown,proto3" json:"gear_unknown,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	GearUnknown bool `protobuf:"varint,24,opt,name=gear_unknown,json=gearUnknown,proto3" json:"gear_unknown,omitempty"`
+	// Multisport: a recording with several sport legs is delivered as one
+	// ImportedActivity per leg, each carrying the same group key (unique per
+	// user and provider, e.g. the provider's id of the whole event), its
+	// 1-based leg_index and the total leg_count. Empty on single-sport sources.
+	MultisportGroup    string `protobuf:"bytes,25,opt,name=multisport_group,json=multisportGroup,proto3" json:"multisport_group,omitempty"`
+	MultisportLegIndex int32  `protobuf:"varint,26,opt,name=multisport_leg_index,json=multisportLegIndex,proto3" json:"multisport_leg_index,omitempty"`
+	MultisportLegCount int32  `protobuf:"varint,27,opt,name=multisport_leg_count,json=multisportLegCount,proto3" json:"multisport_leg_count,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ActivitySourcePayload) Reset() {
 	*x = ActivitySourcePayload{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[3]
+	mi := &file_cairn_v1_activity_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1801,7 +1888,7 @@ func (x *ActivitySourcePayload) String() string {
 func (*ActivitySourcePayload) ProtoMessage() {}
 
 func (x *ActivitySourcePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[3]
+	mi := &file_cairn_v1_activity_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1814,7 +1901,7 @@ func (x *ActivitySourcePayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivitySourcePayload.ProtoReflect.Descriptor instead.
 func (*ActivitySourcePayload) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{3}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ActivitySourcePayload) GetType() ActivityType {
@@ -1985,6 +2072,27 @@ func (x *ActivitySourcePayload) GetGearUnknown() bool {
 	return false
 }
 
+func (x *ActivitySourcePayload) GetMultisportGroup() string {
+	if x != nil {
+		return x.MultisportGroup
+	}
+	return ""
+}
+
+func (x *ActivitySourcePayload) GetMultisportLegIndex() int32 {
+	if x != nil {
+		return x.MultisportLegIndex
+	}
+	return 0
+}
+
+func (x *ActivitySourcePayload) GetMultisportLegCount() int32 {
+	if x != nil {
+		return x.MultisportLegCount
+	}
+	return 0
+}
+
 type ActivityLap struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Index           int32                  `protobuf:"varint,1,opt,name=index,proto3" json:"index,omitempty"`
@@ -2009,7 +2117,7 @@ type ActivityLap struct {
 
 func (x *ActivityLap) Reset() {
 	*x = ActivityLap{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[4]
+	mi := &file_cairn_v1_activity_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2021,7 +2129,7 @@ func (x *ActivityLap) String() string {
 func (*ActivityLap) ProtoMessage() {}
 
 func (x *ActivityLap) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[4]
+	mi := &file_cairn_v1_activity_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2034,7 +2142,7 @@ func (x *ActivityLap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityLap.ProtoReflect.Descriptor instead.
 func (*ActivityLap) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{4}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ActivityLap) GetIndex() int32 {
@@ -2160,7 +2268,7 @@ type StreamSummary struct {
 
 func (x *StreamSummary) Reset() {
 	*x = StreamSummary{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[5]
+	mi := &file_cairn_v1_activity_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2172,7 +2280,7 @@ func (x *StreamSummary) String() string {
 func (*StreamSummary) ProtoMessage() {}
 
 func (x *StreamSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[5]
+	mi := &file_cairn_v1_activity_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2185,7 +2293,7 @@ func (x *StreamSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamSummary.ProtoReflect.Descriptor instead.
 func (*StreamSummary) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{5}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *StreamSummary) GetChannels() []StreamChannel {
@@ -2238,7 +2346,7 @@ type ProviderSegmentEffort struct {
 
 func (x *ProviderSegmentEffort) Reset() {
 	*x = ProviderSegmentEffort{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[6]
+	mi := &file_cairn_v1_activity_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2250,7 +2358,7 @@ func (x *ProviderSegmentEffort) String() string {
 func (*ProviderSegmentEffort) ProtoMessage() {}
 
 func (x *ProviderSegmentEffort) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[6]
+	mi := &file_cairn_v1_activity_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2263,7 +2371,7 @@ func (x *ProviderSegmentEffort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderSegmentEffort.ProtoReflect.Descriptor instead.
 func (*ProviderSegmentEffort) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{6}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ProviderSegmentEffort) GetProviderSegmentId() string {
@@ -2321,7 +2429,7 @@ type ProviderBestEffort struct {
 
 func (x *ProviderBestEffort) Reset() {
 	*x = ProviderBestEffort{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[7]
+	mi := &file_cairn_v1_activity_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2333,7 +2441,7 @@ func (x *ProviderBestEffort) String() string {
 func (*ProviderBestEffort) ProtoMessage() {}
 
 func (x *ProviderBestEffort) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[7]
+	mi := &file_cairn_v1_activity_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2346,7 +2454,7 @@ func (x *ProviderBestEffort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderBestEffort.ProtoReflect.Descriptor instead.
 func (*ProviderBestEffort) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{7}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ProviderBestEffort) GetName() string {
@@ -2413,7 +2521,7 @@ type ActivityStream struct {
 
 func (x *ActivityStream) Reset() {
 	*x = ActivityStream{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[8]
+	mi := &file_cairn_v1_activity_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2425,7 +2533,7 @@ func (x *ActivityStream) String() string {
 func (*ActivityStream) ProtoMessage() {}
 
 func (x *ActivityStream) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[8]
+	mi := &file_cairn_v1_activity_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2438,7 +2546,7 @@ func (x *ActivityStream) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityStream.ProtoReflect.Descriptor instead.
 func (*ActivityStream) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{8}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ActivityStream) GetActivitySourceId() string {
@@ -2576,7 +2684,7 @@ type BestEffort struct {
 
 func (x *BestEffort) Reset() {
 	*x = BestEffort{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[9]
+	mi := &file_cairn_v1_activity_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2588,7 +2696,7 @@ func (x *BestEffort) String() string {
 func (*BestEffort) ProtoMessage() {}
 
 func (x *BestEffort) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[9]
+	mi := &file_cairn_v1_activity_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2601,7 +2709,7 @@ func (x *BestEffort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BestEffort.ProtoReflect.Descriptor instead.
 func (*BestEffort) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{9}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *BestEffort) GetId() string {
@@ -2726,7 +2834,7 @@ type UserRecord struct {
 
 func (x *UserRecord) Reset() {
 	*x = UserRecord{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[10]
+	mi := &file_cairn_v1_activity_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2738,7 +2846,7 @@ func (x *UserRecord) String() string {
 func (*UserRecord) ProtoMessage() {}
 
 func (x *UserRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[10]
+	mi := &file_cairn_v1_activity_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2751,7 +2859,7 @@ func (x *UserRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserRecord.ProtoReflect.Descriptor instead.
 func (*UserRecord) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{10}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UserRecord) GetUserId() string {
@@ -2863,7 +2971,7 @@ type CustomBestEffort struct {
 
 func (x *CustomBestEffort) Reset() {
 	*x = CustomBestEffort{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[11]
+	mi := &file_cairn_v1_activity_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2875,7 +2983,7 @@ func (x *CustomBestEffort) String() string {
 func (*CustomBestEffort) ProtoMessage() {}
 
 func (x *CustomBestEffort) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[11]
+	mi := &file_cairn_v1_activity_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2888,7 +2996,7 @@ func (x *CustomBestEffort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CustomBestEffort.ProtoReflect.Descriptor instead.
 func (*CustomBestEffort) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{11}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CustomBestEffort) GetId() string {
@@ -2968,7 +3076,7 @@ type ListActivitiesRequest struct {
 
 func (x *ListActivitiesRequest) Reset() {
 	*x = ListActivitiesRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[12]
+	mi := &file_cairn_v1_activity_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2980,7 +3088,7 @@ func (x *ListActivitiesRequest) String() string {
 func (*ListActivitiesRequest) ProtoMessage() {}
 
 func (x *ListActivitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[12]
+	mi := &file_cairn_v1_activity_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2993,7 +3101,7 @@ func (x *ListActivitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivitiesRequest.ProtoReflect.Descriptor instead.
 func (*ListActivitiesRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{12}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *ListActivitiesRequest) GetTimeRange() *TimeRange {
@@ -3089,7 +3197,7 @@ type ActivityFilter struct {
 
 func (x *ActivityFilter) Reset() {
 	*x = ActivityFilter{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[13]
+	mi := &file_cairn_v1_activity_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3101,7 +3209,7 @@ func (x *ActivityFilter) String() string {
 func (*ActivityFilter) ProtoMessage() {}
 
 func (x *ActivityFilter) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[13]
+	mi := &file_cairn_v1_activity_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3114,7 +3222,7 @@ func (x *ActivityFilter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityFilter.ProtoReflect.Descriptor instead.
 func (*ActivityFilter) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{13}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ActivityFilter) GetTypes() []ActivityType {
@@ -3271,7 +3379,7 @@ type ActivityFacets struct {
 
 func (x *ActivityFacets) Reset() {
 	*x = ActivityFacets{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[14]
+	mi := &file_cairn_v1_activity_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3283,7 +3391,7 @@ func (x *ActivityFacets) String() string {
 func (*ActivityFacets) ProtoMessage() {}
 
 func (x *ActivityFacets) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[14]
+	mi := &file_cairn_v1_activity_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3296,7 +3404,7 @@ func (x *ActivityFacets) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityFacets.ProtoReflect.Descriptor instead.
 func (*ActivityFacets) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{14}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ActivityFacets) GetTypes() []*Facet {
@@ -3333,7 +3441,7 @@ type SearchActivitiesRequest struct {
 
 func (x *SearchActivitiesRequest) Reset() {
 	*x = SearchActivitiesRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[15]
+	mi := &file_cairn_v1_activity_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3345,7 +3453,7 @@ func (x *SearchActivitiesRequest) String() string {
 func (*SearchActivitiesRequest) ProtoMessage() {}
 
 func (x *SearchActivitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[15]
+	mi := &file_cairn_v1_activity_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3358,7 +3466,7 @@ func (x *SearchActivitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchActivitiesRequest.ProtoReflect.Descriptor instead.
 func (*SearchActivitiesRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{15}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *SearchActivitiesRequest) GetFilter() *ActivityFilter {
@@ -3397,7 +3505,7 @@ type SearchActivitiesResponse struct {
 
 func (x *SearchActivitiesResponse) Reset() {
 	*x = SearchActivitiesResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[16]
+	mi := &file_cairn_v1_activity_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3409,7 +3517,7 @@ func (x *SearchActivitiesResponse) String() string {
 func (*SearchActivitiesResponse) ProtoMessage() {}
 
 func (x *SearchActivitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[16]
+	mi := &file_cairn_v1_activity_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3422,7 +3530,7 @@ func (x *SearchActivitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchActivitiesResponse.ProtoReflect.Descriptor instead.
 func (*SearchActivitiesResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{16}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SearchActivitiesResponse) GetActivities() []*Activity {
@@ -3470,7 +3578,7 @@ type ListActivitiesResponse struct {
 
 func (x *ListActivitiesResponse) Reset() {
 	*x = ListActivitiesResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[17]
+	mi := &file_cairn_v1_activity_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3482,7 +3590,7 @@ func (x *ListActivitiesResponse) String() string {
 func (*ListActivitiesResponse) ProtoMessage() {}
 
 func (x *ListActivitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[17]
+	mi := &file_cairn_v1_activity_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3495,7 +3603,7 @@ func (x *ListActivitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivitiesResponse.ProtoReflect.Descriptor instead.
 func (*ListActivitiesResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{17}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListActivitiesResponse) GetActivities() []*Activity {
@@ -3521,7 +3629,7 @@ type GetActivityRequest struct {
 
 func (x *GetActivityRequest) Reset() {
 	*x = GetActivityRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[18]
+	mi := &file_cairn_v1_activity_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3533,7 +3641,7 @@ func (x *GetActivityRequest) String() string {
 func (*GetActivityRequest) ProtoMessage() {}
 
 func (x *GetActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[18]
+	mi := &file_cairn_v1_activity_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3546,7 +3654,7 @@ func (x *GetActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityRequest.ProtoReflect.Descriptor instead.
 func (*GetActivityRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{18}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetActivityRequest) GetId() string {
@@ -3565,7 +3673,7 @@ type GetActivityResponse struct {
 
 func (x *GetActivityResponse) Reset() {
 	*x = GetActivityResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[19]
+	mi := &file_cairn_v1_activity_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3577,7 +3685,7 @@ func (x *GetActivityResponse) String() string {
 func (*GetActivityResponse) ProtoMessage() {}
 
 func (x *GetActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[19]
+	mi := &file_cairn_v1_activity_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3590,7 +3698,7 @@ func (x *GetActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityResponse.ProtoReflect.Descriptor instead.
 func (*GetActivityResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{19}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetActivityResponse) GetActivity() *Activity {
@@ -3637,7 +3745,7 @@ type UpdateActivityRequest struct {
 
 func (x *UpdateActivityRequest) Reset() {
 	*x = UpdateActivityRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[20]
+	mi := &file_cairn_v1_activity_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3649,7 +3757,7 @@ func (x *UpdateActivityRequest) String() string {
 func (*UpdateActivityRequest) ProtoMessage() {}
 
 func (x *UpdateActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[20]
+	mi := &file_cairn_v1_activity_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3662,7 +3770,7 @@ func (x *UpdateActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateActivityRequest.ProtoReflect.Descriptor instead.
 func (*UpdateActivityRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{20}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *UpdateActivityRequest) GetId() string {
@@ -3800,7 +3908,7 @@ type UpdateActivityResponse struct {
 
 func (x *UpdateActivityResponse) Reset() {
 	*x = UpdateActivityResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[21]
+	mi := &file_cairn_v1_activity_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3812,7 +3920,7 @@ func (x *UpdateActivityResponse) String() string {
 func (*UpdateActivityResponse) ProtoMessage() {}
 
 func (x *UpdateActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[21]
+	mi := &file_cairn_v1_activity_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3825,7 +3933,7 @@ func (x *UpdateActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateActivityResponse.ProtoReflect.Descriptor instead.
 func (*UpdateActivityResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{21}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *UpdateActivityResponse) GetActivity() *Activity {
@@ -3844,7 +3952,7 @@ type DeleteActivityRequest struct {
 
 func (x *DeleteActivityRequest) Reset() {
 	*x = DeleteActivityRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[22]
+	mi := &file_cairn_v1_activity_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3856,7 +3964,7 @@ func (x *DeleteActivityRequest) String() string {
 func (*DeleteActivityRequest) ProtoMessage() {}
 
 func (x *DeleteActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[22]
+	mi := &file_cairn_v1_activity_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3869,7 +3977,7 @@ func (x *DeleteActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteActivityRequest.ProtoReflect.Descriptor instead.
 func (*DeleteActivityRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{22}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DeleteActivityRequest) GetId() string {
@@ -3887,7 +3995,7 @@ type DeleteActivityResponse struct {
 
 func (x *DeleteActivityResponse) Reset() {
 	*x = DeleteActivityResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[23]
+	mi := &file_cairn_v1_activity_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3899,7 +4007,7 @@ func (x *DeleteActivityResponse) String() string {
 func (*DeleteActivityResponse) ProtoMessage() {}
 
 func (x *DeleteActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[23]
+	mi := &file_cairn_v1_activity_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3912,7 +4020,7 @@ func (x *DeleteActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteActivityResponse.ProtoReflect.Descriptor instead.
 func (*DeleteActivityResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{23}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{24}
 }
 
 type StreamActivityEventsRequest struct {
@@ -3925,7 +4033,7 @@ type StreamActivityEventsRequest struct {
 
 func (x *StreamActivityEventsRequest) Reset() {
 	*x = StreamActivityEventsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[24]
+	mi := &file_cairn_v1_activity_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3937,7 +4045,7 @@ func (x *StreamActivityEventsRequest) String() string {
 func (*StreamActivityEventsRequest) ProtoMessage() {}
 
 func (x *StreamActivityEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[24]
+	mi := &file_cairn_v1_activity_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3950,7 +4058,7 @@ func (x *StreamActivityEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamActivityEventsRequest.ProtoReflect.Descriptor instead.
 func (*StreamActivityEventsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{24}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *StreamActivityEventsRequest) GetTypes() []ActivityEventType {
@@ -3980,7 +4088,7 @@ type ActivityEvent struct {
 
 func (x *ActivityEvent) Reset() {
 	*x = ActivityEvent{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[25]
+	mi := &file_cairn_v1_activity_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3992,7 +4100,7 @@ func (x *ActivityEvent) String() string {
 func (*ActivityEvent) ProtoMessage() {}
 
 func (x *ActivityEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[25]
+	mi := &file_cairn_v1_activity_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4005,7 +4113,7 @@ func (x *ActivityEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivityEvent.ProtoReflect.Descriptor instead.
 func (*ActivityEvent) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{25}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ActivityEvent) GetType() ActivityEventType {
@@ -4080,7 +4188,7 @@ type ListActivitySourcesRequest struct {
 
 func (x *ListActivitySourcesRequest) Reset() {
 	*x = ListActivitySourcesRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[26]
+	mi := &file_cairn_v1_activity_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4092,7 +4200,7 @@ func (x *ListActivitySourcesRequest) String() string {
 func (*ListActivitySourcesRequest) ProtoMessage() {}
 
 func (x *ListActivitySourcesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[26]
+	mi := &file_cairn_v1_activity_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4105,7 +4213,7 @@ func (x *ListActivitySourcesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivitySourcesRequest.ProtoReflect.Descriptor instead.
 func (*ListActivitySourcesRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{26}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ListActivitySourcesRequest) GetActivityId() string {
@@ -4124,7 +4232,7 @@ type ListActivitySourcesResponse struct {
 
 func (x *ListActivitySourcesResponse) Reset() {
 	*x = ListActivitySourcesResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[27]
+	mi := &file_cairn_v1_activity_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4136,7 +4244,7 @@ func (x *ListActivitySourcesResponse) String() string {
 func (*ListActivitySourcesResponse) ProtoMessage() {}
 
 func (x *ListActivitySourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[27]
+	mi := &file_cairn_v1_activity_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4149,7 +4257,7 @@ func (x *ListActivitySourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListActivitySourcesResponse.ProtoReflect.Descriptor instead.
 func (*ListActivitySourcesResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{27}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ListActivitySourcesResponse) GetSources() []*ActivitySource {
@@ -4171,7 +4279,7 @@ type ReimportSourceRequest struct {
 
 func (x *ReimportSourceRequest) Reset() {
 	*x = ReimportSourceRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[28]
+	mi := &file_cairn_v1_activity_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4183,7 +4291,7 @@ func (x *ReimportSourceRequest) String() string {
 func (*ReimportSourceRequest) ProtoMessage() {}
 
 func (x *ReimportSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[28]
+	mi := &file_cairn_v1_activity_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4196,7 +4304,7 @@ func (x *ReimportSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReimportSourceRequest.ProtoReflect.Descriptor instead.
 func (*ReimportSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{28}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ReimportSourceRequest) GetActivitySourceId() string {
@@ -4222,7 +4330,7 @@ type ReimportSourceResponse struct {
 
 func (x *ReimportSourceResponse) Reset() {
 	*x = ReimportSourceResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[29]
+	mi := &file_cairn_v1_activity_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4234,7 +4342,7 @@ func (x *ReimportSourceResponse) String() string {
 func (*ReimportSourceResponse) ProtoMessage() {}
 
 func (x *ReimportSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[29]
+	mi := &file_cairn_v1_activity_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4247,7 +4355,7 @@ func (x *ReimportSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReimportSourceResponse.ProtoReflect.Descriptor instead.
 func (*ReimportSourceResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{29}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ReimportSourceResponse) GetJobId() string {
@@ -4267,7 +4375,7 @@ type PreviewSourceReimportRequest struct {
 
 func (x *PreviewSourceReimportRequest) Reset() {
 	*x = PreviewSourceReimportRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[30]
+	mi := &file_cairn_v1_activity_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4279,7 +4387,7 @@ func (x *PreviewSourceReimportRequest) String() string {
 func (*PreviewSourceReimportRequest) ProtoMessage() {}
 
 func (x *PreviewSourceReimportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[30]
+	mi := &file_cairn_v1_activity_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4292,7 +4400,7 @@ func (x *PreviewSourceReimportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewSourceReimportRequest.ProtoReflect.Descriptor instead.
 func (*PreviewSourceReimportRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{30}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *PreviewSourceReimportRequest) GetActivitySourceId() string {
@@ -4319,7 +4427,7 @@ type PreviewSourceReimportResponse struct {
 
 func (x *PreviewSourceReimportResponse) Reset() {
 	*x = PreviewSourceReimportResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[31]
+	mi := &file_cairn_v1_activity_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4331,7 +4439,7 @@ func (x *PreviewSourceReimportResponse) String() string {
 func (*PreviewSourceReimportResponse) ProtoMessage() {}
 
 func (x *PreviewSourceReimportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[31]
+	mi := &file_cairn_v1_activity_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4344,7 +4452,7 @@ func (x *PreviewSourceReimportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewSourceReimportResponse.ProtoReflect.Descriptor instead.
 func (*PreviewSourceReimportResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{31}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *PreviewSourceReimportResponse) GetPreviewId() string {
@@ -4373,7 +4481,7 @@ type FieldChange struct {
 
 func (x *FieldChange) Reset() {
 	*x = FieldChange{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[32]
+	mi := &file_cairn_v1_activity_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4385,7 +4493,7 @@ func (x *FieldChange) String() string {
 func (*FieldChange) ProtoMessage() {}
 
 func (x *FieldChange) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[32]
+	mi := &file_cairn_v1_activity_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4398,7 +4506,7 @@ func (x *FieldChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FieldChange.ProtoReflect.Descriptor instead.
 func (*FieldChange) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{32}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *FieldChange) GetField() string {
@@ -4441,7 +4549,7 @@ type SourcePreview struct {
 
 func (x *SourcePreview) Reset() {
 	*x = SourcePreview{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[33]
+	mi := &file_cairn_v1_activity_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4453,7 +4561,7 @@ func (x *SourcePreview) String() string {
 func (*SourcePreview) ProtoMessage() {}
 
 func (x *SourcePreview) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[33]
+	mi := &file_cairn_v1_activity_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4466,7 +4574,7 @@ func (x *SourcePreview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourcePreview.ProtoReflect.Descriptor instead.
 func (*SourcePreview) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{33}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SourcePreview) GetId() string {
@@ -4541,7 +4649,7 @@ type GetSourcePreviewRequest struct {
 
 func (x *GetSourcePreviewRequest) Reset() {
 	*x = GetSourcePreviewRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[34]
+	mi := &file_cairn_v1_activity_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4553,7 +4661,7 @@ func (x *GetSourcePreviewRequest) String() string {
 func (*GetSourcePreviewRequest) ProtoMessage() {}
 
 func (x *GetSourcePreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[34]
+	mi := &file_cairn_v1_activity_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4566,7 +4674,7 @@ func (x *GetSourcePreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSourcePreviewRequest.ProtoReflect.Descriptor instead.
 func (*GetSourcePreviewRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{34}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *GetSourcePreviewRequest) GetPreviewId() string {
@@ -4585,7 +4693,7 @@ type GetSourcePreviewResponse struct {
 
 func (x *GetSourcePreviewResponse) Reset() {
 	*x = GetSourcePreviewResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[35]
+	mi := &file_cairn_v1_activity_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4597,7 +4705,7 @@ func (x *GetSourcePreviewResponse) String() string {
 func (*GetSourcePreviewResponse) ProtoMessage() {}
 
 func (x *GetSourcePreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[35]
+	mi := &file_cairn_v1_activity_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4610,7 +4718,7 @@ func (x *GetSourcePreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSourcePreviewResponse.ProtoReflect.Descriptor instead.
 func (*GetSourcePreviewResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{35}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetSourcePreviewResponse) GetPreview() *SourcePreview {
@@ -4629,7 +4737,7 @@ type CommitSourcePreviewRequest struct {
 
 func (x *CommitSourcePreviewRequest) Reset() {
 	*x = CommitSourcePreviewRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[36]
+	mi := &file_cairn_v1_activity_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4641,7 +4749,7 @@ func (x *CommitSourcePreviewRequest) String() string {
 func (*CommitSourcePreviewRequest) ProtoMessage() {}
 
 func (x *CommitSourcePreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[36]
+	mi := &file_cairn_v1_activity_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4654,7 +4762,7 @@ func (x *CommitSourcePreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitSourcePreviewRequest.ProtoReflect.Descriptor instead.
 func (*CommitSourcePreviewRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{36}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *CommitSourcePreviewRequest) GetPreviewId() string {
@@ -4673,7 +4781,7 @@ type CommitSourcePreviewResponse struct {
 
 func (x *CommitSourcePreviewResponse) Reset() {
 	*x = CommitSourcePreviewResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[37]
+	mi := &file_cairn_v1_activity_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4685,7 +4793,7 @@ func (x *CommitSourcePreviewResponse) String() string {
 func (*CommitSourcePreviewResponse) ProtoMessage() {}
 
 func (x *CommitSourcePreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[37]
+	mi := &file_cairn_v1_activity_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4698,7 +4806,7 @@ func (x *CommitSourcePreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CommitSourcePreviewResponse.ProtoReflect.Descriptor instead.
 func (*CommitSourcePreviewResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{37}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *CommitSourcePreviewResponse) GetActivity() *Activity {
@@ -4717,7 +4825,7 @@ type DiscardSourcePreviewRequest struct {
 
 func (x *DiscardSourcePreviewRequest) Reset() {
 	*x = DiscardSourcePreviewRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[38]
+	mi := &file_cairn_v1_activity_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4729,7 +4837,7 @@ func (x *DiscardSourcePreviewRequest) String() string {
 func (*DiscardSourcePreviewRequest) ProtoMessage() {}
 
 func (x *DiscardSourcePreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[38]
+	mi := &file_cairn_v1_activity_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4742,7 +4850,7 @@ func (x *DiscardSourcePreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardSourcePreviewRequest.ProtoReflect.Descriptor instead.
 func (*DiscardSourcePreviewRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{38}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *DiscardSourcePreviewRequest) GetPreviewId() string {
@@ -4760,7 +4868,7 @@ type DiscardSourcePreviewResponse struct {
 
 func (x *DiscardSourcePreviewResponse) Reset() {
 	*x = DiscardSourcePreviewResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[39]
+	mi := &file_cairn_v1_activity_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4772,7 +4880,7 @@ func (x *DiscardSourcePreviewResponse) String() string {
 func (*DiscardSourcePreviewResponse) ProtoMessage() {}
 
 func (x *DiscardSourcePreviewResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[39]
+	mi := &file_cairn_v1_activity_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4785,7 +4893,7 @@ func (x *DiscardSourcePreviewResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscardSourcePreviewResponse.ProtoReflect.Descriptor instead.
 func (*DiscardSourcePreviewResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{39}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{40}
 }
 
 type LinkSourceToActivityRequest struct {
@@ -4801,7 +4909,7 @@ type LinkSourceToActivityRequest struct {
 
 func (x *LinkSourceToActivityRequest) Reset() {
 	*x = LinkSourceToActivityRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[40]
+	mi := &file_cairn_v1_activity_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4813,7 +4921,7 @@ func (x *LinkSourceToActivityRequest) String() string {
 func (*LinkSourceToActivityRequest) ProtoMessage() {}
 
 func (x *LinkSourceToActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[40]
+	mi := &file_cairn_v1_activity_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4826,7 +4934,7 @@ func (x *LinkSourceToActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkSourceToActivityRequest.ProtoReflect.Descriptor instead.
 func (*LinkSourceToActivityRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{40}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *LinkSourceToActivityRequest) GetActivitySourceId() string {
@@ -4859,7 +4967,7 @@ type LinkSourceToActivityResponse struct {
 
 func (x *LinkSourceToActivityResponse) Reset() {
 	*x = LinkSourceToActivityResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[41]
+	mi := &file_cairn_v1_activity_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4871,7 +4979,7 @@ func (x *LinkSourceToActivityResponse) String() string {
 func (*LinkSourceToActivityResponse) ProtoMessage() {}
 
 func (x *LinkSourceToActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[41]
+	mi := &file_cairn_v1_activity_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4884,7 +4992,7 @@ func (x *LinkSourceToActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LinkSourceToActivityResponse.ProtoReflect.Descriptor instead.
 func (*LinkSourceToActivityResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{41}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *LinkSourceToActivityResponse) GetActivity() *Activity {
@@ -4906,7 +5014,7 @@ type DetachSourceRequest struct {
 
 func (x *DetachSourceRequest) Reset() {
 	*x = DetachSourceRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[42]
+	mi := &file_cairn_v1_activity_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4918,7 +5026,7 @@ func (x *DetachSourceRequest) String() string {
 func (*DetachSourceRequest) ProtoMessage() {}
 
 func (x *DetachSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[42]
+	mi := &file_cairn_v1_activity_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4931,7 +5039,7 @@ func (x *DetachSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetachSourceRequest.ProtoReflect.Descriptor instead.
 func (*DetachSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{42}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *DetachSourceRequest) GetActivitySourceId() string {
@@ -4958,7 +5066,7 @@ type DetachSourceResponse struct {
 
 func (x *DetachSourceResponse) Reset() {
 	*x = DetachSourceResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[43]
+	mi := &file_cairn_v1_activity_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4970,7 +5078,7 @@ func (x *DetachSourceResponse) String() string {
 func (*DetachSourceResponse) ProtoMessage() {}
 
 func (x *DetachSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[43]
+	mi := &file_cairn_v1_activity_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4983,7 +5091,7 @@ func (x *DetachSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetachSourceResponse.ProtoReflect.Descriptor instead.
 func (*DetachSourceResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{43}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *DetachSourceResponse) GetNewActivity() *Activity {
@@ -5009,7 +5117,7 @@ type GetActivityStreamRequest struct {
 
 func (x *GetActivityStreamRequest) Reset() {
 	*x = GetActivityStreamRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[44]
+	mi := &file_cairn_v1_activity_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5021,7 +5129,7 @@ func (x *GetActivityStreamRequest) String() string {
 func (*GetActivityStreamRequest) ProtoMessage() {}
 
 func (x *GetActivityStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[44]
+	mi := &file_cairn_v1_activity_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5034,7 +5142,7 @@ func (x *GetActivityStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityStreamRequest.ProtoReflect.Descriptor instead.
 func (*GetActivityStreamRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{44}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetActivityStreamRequest) GetActivitySourceId() string {
@@ -5074,7 +5182,7 @@ type GetActivityStreamResponse struct {
 
 func (x *GetActivityStreamResponse) Reset() {
 	*x = GetActivityStreamResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[45]
+	mi := &file_cairn_v1_activity_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5086,7 +5194,7 @@ func (x *GetActivityStreamResponse) String() string {
 func (*GetActivityStreamResponse) ProtoMessage() {}
 
 func (x *GetActivityStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[45]
+	mi := &file_cairn_v1_activity_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5099,7 +5207,7 @@ func (x *GetActivityStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityStreamResponse.ProtoReflect.Descriptor instead.
 func (*GetActivityStreamResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{45}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GetActivityStreamResponse) GetStream() *ActivityStream {
@@ -5124,7 +5232,7 @@ type PresignActivityUploadRequest struct {
 
 func (x *PresignActivityUploadRequest) Reset() {
 	*x = PresignActivityUploadRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[46]
+	mi := &file_cairn_v1_activity_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5136,7 +5244,7 @@ func (x *PresignActivityUploadRequest) String() string {
 func (*PresignActivityUploadRequest) ProtoMessage() {}
 
 func (x *PresignActivityUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[46]
+	mi := &file_cairn_v1_activity_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5149,7 +5257,7 @@ func (x *PresignActivityUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PresignActivityUploadRequest.ProtoReflect.Descriptor instead.
 func (*PresignActivityUploadRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{46}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *PresignActivityUploadRequest) GetExtension() string {
@@ -5188,7 +5296,7 @@ type PresignActivityUploadResponse struct {
 
 func (x *PresignActivityUploadResponse) Reset() {
 	*x = PresignActivityUploadResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[47]
+	mi := &file_cairn_v1_activity_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5200,7 +5308,7 @@ func (x *PresignActivityUploadResponse) String() string {
 func (*PresignActivityUploadResponse) ProtoMessage() {}
 
 func (x *PresignActivityUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[47]
+	mi := &file_cairn_v1_activity_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5213,7 +5321,7 @@ func (x *PresignActivityUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PresignActivityUploadResponse.ProtoReflect.Descriptor instead.
 func (*PresignActivityUploadResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{47}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *PresignActivityUploadResponse) GetBlobId() string {
@@ -5262,7 +5370,7 @@ type UploadActivityRequest struct {
 
 func (x *UploadActivityRequest) Reset() {
 	*x = UploadActivityRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[48]
+	mi := &file_cairn_v1_activity_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5274,7 +5382,7 @@ func (x *UploadActivityRequest) String() string {
 func (*UploadActivityRequest) ProtoMessage() {}
 
 func (x *UploadActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[48]
+	mi := &file_cairn_v1_activity_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5287,7 +5395,7 @@ func (x *UploadActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadActivityRequest.ProtoReflect.Descriptor instead.
 func (*UploadActivityRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{48}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *UploadActivityRequest) GetBlobId() string {
@@ -5334,17 +5442,21 @@ func (x *UploadActivityRequest) GetTags() []string {
 
 type UploadActivityResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	JobId string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
-	// Empty until the job completes. Use StreamActivityEvents to await
-	// ACTIVITY_EVENT_TYPE_ACTIVITY_CREATED with the resulting activity_id.
-	ActivityId    string `protobuf:"bytes,2,opt,name=activity_id,json=activityId,proto3" json:"activity_id,omitempty"`
+	// Always empty: ingest is synchronous.
+	JobId string `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	// The resulting activity; for a multisport file the first leg.
+	ActivityId string `protobuf:"bytes,2,opt,name=activity_id,json=activityId,proto3" json:"activity_id,omitempty"`
+	// Every activity the file produced, in leg order: one entry for a
+	// single-sport file, one per leg (transitions included) for a multisport
+	// file.
+	ActivityIds   []string `protobuf:"bytes,3,rep,name=activity_ids,json=activityIds,proto3" json:"activity_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *UploadActivityResponse) Reset() {
 	*x = UploadActivityResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[49]
+	mi := &file_cairn_v1_activity_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5356,7 +5468,7 @@ func (x *UploadActivityResponse) String() string {
 func (*UploadActivityResponse) ProtoMessage() {}
 
 func (x *UploadActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[49]
+	mi := &file_cairn_v1_activity_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5369,7 +5481,7 @@ func (x *UploadActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadActivityResponse.ProtoReflect.Descriptor instead.
 func (*UploadActivityResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{49}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *UploadActivityResponse) GetJobId() string {
@@ -5386,6 +5498,13 @@ func (x *UploadActivityResponse) GetActivityId() string {
 	return ""
 }
 
+func (x *UploadActivityResponse) GetActivityIds() []string {
+	if x != nil {
+		return x.ActivityIds
+	}
+	return nil
+}
+
 type ListLapsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ActivityId    string                 `protobuf:"bytes,1,opt,name=activity_id,json=activityId,proto3" json:"activity_id,omitempty"`
@@ -5395,7 +5514,7 @@ type ListLapsRequest struct {
 
 func (x *ListLapsRequest) Reset() {
 	*x = ListLapsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[50]
+	mi := &file_cairn_v1_activity_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5407,7 +5526,7 @@ func (x *ListLapsRequest) String() string {
 func (*ListLapsRequest) ProtoMessage() {}
 
 func (x *ListLapsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[50]
+	mi := &file_cairn_v1_activity_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5420,7 +5539,7 @@ func (x *ListLapsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLapsRequest.ProtoReflect.Descriptor instead.
 func (*ListLapsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{50}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *ListLapsRequest) GetActivityId() string {
@@ -5441,7 +5560,7 @@ type ListLapsResponse struct {
 
 func (x *ListLapsResponse) Reset() {
 	*x = ListLapsResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[51]
+	mi := &file_cairn_v1_activity_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5453,7 +5572,7 @@ func (x *ListLapsResponse) String() string {
 func (*ListLapsResponse) ProtoMessage() {}
 
 func (x *ListLapsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[51]
+	mi := &file_cairn_v1_activity_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5466,7 +5585,7 @@ func (x *ListLapsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListLapsResponse.ProtoReflect.Descriptor instead.
 func (*ListLapsResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{51}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ListLapsResponse) GetLaps() []*ActivityLap {
@@ -5492,7 +5611,7 @@ type GetActivityZonesRequest struct {
 
 func (x *GetActivityZonesRequest) Reset() {
 	*x = GetActivityZonesRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[52]
+	mi := &file_cairn_v1_activity_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5504,7 +5623,7 @@ func (x *GetActivityZonesRequest) String() string {
 func (*GetActivityZonesRequest) ProtoMessage() {}
 
 func (x *GetActivityZonesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[52]
+	mi := &file_cairn_v1_activity_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5517,7 +5636,7 @@ func (x *GetActivityZonesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityZonesRequest.ProtoReflect.Descriptor instead.
 func (*GetActivityZonesRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{52}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *GetActivityZonesRequest) GetActivityId() string {
@@ -5540,7 +5659,7 @@ type ZoneBand struct {
 
 func (x *ZoneBand) Reset() {
 	*x = ZoneBand{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[53]
+	mi := &file_cairn_v1_activity_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5552,7 +5671,7 @@ func (x *ZoneBand) String() string {
 func (*ZoneBand) ProtoMessage() {}
 
 func (x *ZoneBand) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[53]
+	mi := &file_cairn_v1_activity_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5565,7 +5684,7 @@ func (x *ZoneBand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneBand.ProtoReflect.Descriptor instead.
 func (*ZoneBand) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{53}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ZoneBand) GetLabel() string {
@@ -5609,7 +5728,7 @@ type ZoneSummary struct {
 
 func (x *ZoneSummary) Reset() {
 	*x = ZoneSummary{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[54]
+	mi := &file_cairn_v1_activity_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5621,7 +5740,7 @@ func (x *ZoneSummary) String() string {
 func (*ZoneSummary) ProtoMessage() {}
 
 func (x *ZoneSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[54]
+	mi := &file_cairn_v1_activity_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5634,7 +5753,7 @@ func (x *ZoneSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ZoneSummary.ProtoReflect.Descriptor instead.
 func (*ZoneSummary) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{54}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ZoneSummary) GetBasis() string {
@@ -5679,7 +5798,7 @@ type Decoupling struct {
 
 func (x *Decoupling) Reset() {
 	*x = Decoupling{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[55]
+	mi := &file_cairn_v1_activity_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5691,7 +5810,7 @@ func (x *Decoupling) String() string {
 func (*Decoupling) ProtoMessage() {}
 
 func (x *Decoupling) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[55]
+	mi := &file_cairn_v1_activity_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5704,7 +5823,7 @@ func (x *Decoupling) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Decoupling.ProtoReflect.Descriptor instead.
 func (*Decoupling) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{55}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *Decoupling) GetPct() float64 {
@@ -5742,7 +5861,7 @@ type GetActivityZonesResponse struct {
 
 func (x *GetActivityZonesResponse) Reset() {
 	*x = GetActivityZonesResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[56]
+	mi := &file_cairn_v1_activity_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5754,7 +5873,7 @@ func (x *GetActivityZonesResponse) String() string {
 func (*GetActivityZonesResponse) ProtoMessage() {}
 
 func (x *GetActivityZonesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[56]
+	mi := &file_cairn_v1_activity_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5767,7 +5886,7 @@ func (x *GetActivityZonesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityZonesResponse.ProtoReflect.Descriptor instead.
 func (*GetActivityZonesResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{56}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *GetActivityZonesResponse) GetHr() *ZoneSummary {
@@ -5800,7 +5919,7 @@ type ListActivitySegmentEffortsRequest struct {
 
 func (x *ListActivitySegmentEffortsRequest) Reset() {
 	*x = ListActivitySegmentEffortsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[57]
+	mi := &file_cairn_v1_activity_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5812,7 +5931,7 @@ func (x *ListActivitySegmentEffortsRequest) String() string {
 func (*ListActivitySegmentEffortsRequest) ProtoMessage() {}
 
 func (x *ListActivitySegmentEffortsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[57]
+	mi := &file_cairn_v1_activity_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5825,7 +5944,7 @@ func (x *ListActivitySegmentEffortsRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListActivitySegmentEffortsRequest.ProtoReflect.Descriptor instead.
 func (*ListActivitySegmentEffortsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{57}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ListActivitySegmentEffortsRequest) GetActivityId() string {
@@ -5860,7 +5979,7 @@ type ActivitySegmentEffort struct {
 
 func (x *ActivitySegmentEffort) Reset() {
 	*x = ActivitySegmentEffort{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[58]
+	mi := &file_cairn_v1_activity_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5872,7 +5991,7 @@ func (x *ActivitySegmentEffort) String() string {
 func (*ActivitySegmentEffort) ProtoMessage() {}
 
 func (x *ActivitySegmentEffort) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[58]
+	mi := &file_cairn_v1_activity_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5885,7 +6004,7 @@ func (x *ActivitySegmentEffort) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivitySegmentEffort.ProtoReflect.Descriptor instead.
 func (*ActivitySegmentEffort) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{58}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ActivitySegmentEffort) GetSegmentId() string {
@@ -5995,7 +6114,7 @@ type ListActivitySegmentEffortsResponse struct {
 
 func (x *ListActivitySegmentEffortsResponse) Reset() {
 	*x = ListActivitySegmentEffortsResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[59]
+	mi := &file_cairn_v1_activity_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6007,7 +6126,7 @@ func (x *ListActivitySegmentEffortsResponse) String() string {
 func (*ListActivitySegmentEffortsResponse) ProtoMessage() {}
 
 func (x *ListActivitySegmentEffortsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[59]
+	mi := &file_cairn_v1_activity_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6020,12 +6139,101 @@ func (x *ListActivitySegmentEffortsResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ListActivitySegmentEffortsResponse.ProtoReflect.Descriptor instead.
 func (*ListActivitySegmentEffortsResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{59}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ListActivitySegmentEffortsResponse) GetEfforts() []*ActivitySegmentEffort {
 	if x != nil {
 		return x.Efforts
+	}
+	return nil
+}
+
+type ListMultisportLegsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ActivityId    string                 `protobuf:"bytes,1,opt,name=activity_id,json=activityId,proto3" json:"activity_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMultisportLegsRequest) Reset() {
+	*x = ListMultisportLegsRequest{}
+	mi := &file_cairn_v1_activity_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMultisportLegsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMultisportLegsRequest) ProtoMessage() {}
+
+func (x *ListMultisportLegsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cairn_v1_activity_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMultisportLegsRequest.ProtoReflect.Descriptor instead.
+func (*ListMultisportLegsRequest) Descriptor() ([]byte, []int) {
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *ListMultisportLegsRequest) GetActivityId() string {
+	if x != nil {
+		return x.ActivityId
+	}
+	return ""
+}
+
+type ListMultisportLegsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ordered by leg_index. Legs deleted since the recording are missing.
+	Legs          []*Activity `protobuf:"bytes,1,rep,name=legs,proto3" json:"legs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListMultisportLegsResponse) Reset() {
+	*x = ListMultisportLegsResponse{}
+	mi := &file_cairn_v1_activity_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListMultisportLegsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListMultisportLegsResponse) ProtoMessage() {}
+
+func (x *ListMultisportLegsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cairn_v1_activity_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListMultisportLegsResponse.ProtoReflect.Descriptor instead.
+func (*ListMultisportLegsResponse) Descriptor() ([]byte, []int) {
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *ListMultisportLegsResponse) GetLegs() []*Activity {
+	if x != nil {
+		return x.Legs
 	}
 	return nil
 }
@@ -6039,7 +6247,7 @@ type ListSimilarActivitiesRequest struct {
 
 func (x *ListSimilarActivitiesRequest) Reset() {
 	*x = ListSimilarActivitiesRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[60]
+	mi := &file_cairn_v1_activity_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6051,7 +6259,7 @@ func (x *ListSimilarActivitiesRequest) String() string {
 func (*ListSimilarActivitiesRequest) ProtoMessage() {}
 
 func (x *ListSimilarActivitiesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[60]
+	mi := &file_cairn_v1_activity_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6064,7 +6272,7 @@ func (x *ListSimilarActivitiesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSimilarActivitiesRequest.ProtoReflect.Descriptor instead.
 func (*ListSimilarActivitiesRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{60}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *ListSimilarActivitiesRequest) GetActivityId() string {
@@ -6098,7 +6306,7 @@ type SimilarActivity struct {
 
 func (x *SimilarActivity) Reset() {
 	*x = SimilarActivity{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[61]
+	mi := &file_cairn_v1_activity_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6110,7 +6318,7 @@ func (x *SimilarActivity) String() string {
 func (*SimilarActivity) ProtoMessage() {}
 
 func (x *SimilarActivity) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[61]
+	mi := &file_cairn_v1_activity_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6123,7 +6331,7 @@ func (x *SimilarActivity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SimilarActivity.ProtoReflect.Descriptor instead.
 func (*SimilarActivity) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{61}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *SimilarActivity) GetId() string {
@@ -6235,7 +6443,7 @@ type ListSimilarActivitiesResponse struct {
 
 func (x *ListSimilarActivitiesResponse) Reset() {
 	*x = ListSimilarActivitiesResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[62]
+	mi := &file_cairn_v1_activity_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6247,7 +6455,7 @@ func (x *ListSimilarActivitiesResponse) String() string {
 func (*ListSimilarActivitiesResponse) ProtoMessage() {}
 
 func (x *ListSimilarActivitiesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[62]
+	mi := &file_cairn_v1_activity_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6260,7 +6468,7 @@ func (x *ListSimilarActivitiesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSimilarActivitiesResponse.ProtoReflect.Descriptor instead.
 func (*ListSimilarActivitiesResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{62}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *ListSimilarActivitiesResponse) GetTargetSegments() int32 {
@@ -6321,7 +6529,7 @@ type GetMergedStreamRequest struct {
 
 func (x *GetMergedStreamRequest) Reset() {
 	*x = GetMergedStreamRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[63]
+	mi := &file_cairn_v1_activity_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6333,7 +6541,7 @@ func (x *GetMergedStreamRequest) String() string {
 func (*GetMergedStreamRequest) ProtoMessage() {}
 
 func (x *GetMergedStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[63]
+	mi := &file_cairn_v1_activity_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6346,7 +6554,7 @@ func (x *GetMergedStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMergedStreamRequest.ProtoReflect.Descriptor instead.
 func (*GetMergedStreamRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{63}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *GetMergedStreamRequest) GetActivityId() string {
@@ -6368,7 +6576,7 @@ type MergedChannel struct {
 
 func (x *MergedChannel) Reset() {
 	*x = MergedChannel{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[64]
+	mi := &file_cairn_v1_activity_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6380,7 +6588,7 @@ func (x *MergedChannel) String() string {
 func (*MergedChannel) ProtoMessage() {}
 
 func (x *MergedChannel) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[64]
+	mi := &file_cairn_v1_activity_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6393,7 +6601,7 @@ func (x *MergedChannel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MergedChannel.ProtoReflect.Descriptor instead.
 func (*MergedChannel) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{64}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *MergedChannel) GetValues() []float64 {
@@ -6422,7 +6630,7 @@ type GetMergedStreamResponse struct {
 
 func (x *GetMergedStreamResponse) Reset() {
 	*x = GetMergedStreamResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[65]
+	mi := &file_cairn_v1_activity_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6434,7 +6642,7 @@ func (x *GetMergedStreamResponse) String() string {
 func (*GetMergedStreamResponse) ProtoMessage() {}
 
 func (x *GetMergedStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[65]
+	mi := &file_cairn_v1_activity_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6447,7 +6655,7 @@ func (x *GetMergedStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetMergedStreamResponse.ProtoReflect.Descriptor instead.
 func (*GetMergedStreamResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{65}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *GetMergedStreamResponse) GetGridUnixS() []int64 {
@@ -6473,7 +6681,7 @@ type ListKudosRequest struct {
 
 func (x *ListKudosRequest) Reset() {
 	*x = ListKudosRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[66]
+	mi := &file_cairn_v1_activity_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6485,7 +6693,7 @@ func (x *ListKudosRequest) String() string {
 func (*ListKudosRequest) ProtoMessage() {}
 
 func (x *ListKudosRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[66]
+	mi := &file_cairn_v1_activity_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6498,7 +6706,7 @@ func (x *ListKudosRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListKudosRequest.ProtoReflect.Descriptor instead.
 func (*ListKudosRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{66}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *ListKudosRequest) GetActivityId() string {
@@ -6521,7 +6729,7 @@ type ListKudosResponse struct {
 
 func (x *ListKudosResponse) Reset() {
 	*x = ListKudosResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[67]
+	mi := &file_cairn_v1_activity_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6533,7 +6741,7 @@ func (x *ListKudosResponse) String() string {
 func (*ListKudosResponse) ProtoMessage() {}
 
 func (x *ListKudosResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[67]
+	mi := &file_cairn_v1_activity_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6546,7 +6754,7 @@ func (x *ListKudosResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListKudosResponse.ProtoReflect.Descriptor instead.
 func (*ListKudosResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{67}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *ListKudosResponse) GetCount() int32 {
@@ -6579,7 +6787,7 @@ type ListCommentsRequest struct {
 
 func (x *ListCommentsRequest) Reset() {
 	*x = ListCommentsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[68]
+	mi := &file_cairn_v1_activity_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6591,7 +6799,7 @@ func (x *ListCommentsRequest) String() string {
 func (*ListCommentsRequest) ProtoMessage() {}
 
 func (x *ListCommentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[68]
+	mi := &file_cairn_v1_activity_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6604,7 +6812,7 @@ func (x *ListCommentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCommentsRequest.ProtoReflect.Descriptor instead.
 func (*ListCommentsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{68}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *ListCommentsRequest) GetActivityId() string {
@@ -6627,7 +6835,7 @@ type Comment struct {
 
 func (x *Comment) Reset() {
 	*x = Comment{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[69]
+	mi := &file_cairn_v1_activity_proto_msgTypes[72]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6639,7 +6847,7 @@ func (x *Comment) String() string {
 func (*Comment) ProtoMessage() {}
 
 func (x *Comment) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[69]
+	mi := &file_cairn_v1_activity_proto_msgTypes[72]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6652,7 +6860,7 @@ func (x *Comment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Comment.ProtoReflect.Descriptor instead.
 func (*Comment) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{69}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{72}
 }
 
 func (x *Comment) GetId() string {
@@ -6693,7 +6901,7 @@ type ListCommentsResponse struct {
 
 func (x *ListCommentsResponse) Reset() {
 	*x = ListCommentsResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[70]
+	mi := &file_cairn_v1_activity_proto_msgTypes[73]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6705,7 +6913,7 @@ func (x *ListCommentsResponse) String() string {
 func (*ListCommentsResponse) ProtoMessage() {}
 
 func (x *ListCommentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[70]
+	mi := &file_cairn_v1_activity_proto_msgTypes[73]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6718,7 +6926,7 @@ func (x *ListCommentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCommentsResponse.ProtoReflect.Descriptor instead.
 func (*ListCommentsResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{70}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{73}
 }
 
 func (x *ListCommentsResponse) GetComments() []*Comment {
@@ -6737,7 +6945,7 @@ type GetActivityManageInfoRequest struct {
 
 func (x *GetActivityManageInfoRequest) Reset() {
 	*x = GetActivityManageInfoRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[71]
+	mi := &file_cairn_v1_activity_proto_msgTypes[74]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6749,7 +6957,7 @@ func (x *GetActivityManageInfoRequest) String() string {
 func (*GetActivityManageInfoRequest) ProtoMessage() {}
 
 func (x *GetActivityManageInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[71]
+	mi := &file_cairn_v1_activity_proto_msgTypes[74]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6762,7 +6970,7 @@ func (x *GetActivityManageInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityManageInfoRequest.ProtoReflect.Descriptor instead.
 func (*GetActivityManageInfoRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{71}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{74}
 }
 
 func (x *GetActivityManageInfoRequest) GetActivityId() string {
@@ -6802,7 +7010,7 @@ type SourceInsight struct {
 
 func (x *SourceInsight) Reset() {
 	*x = SourceInsight{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[72]
+	mi := &file_cairn_v1_activity_proto_msgTypes[75]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6814,7 +7022,7 @@ func (x *SourceInsight) String() string {
 func (*SourceInsight) ProtoMessage() {}
 
 func (x *SourceInsight) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[72]
+	mi := &file_cairn_v1_activity_proto_msgTypes[75]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6827,7 +7035,7 @@ func (x *SourceInsight) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SourceInsight.ProtoReflect.Descriptor instead.
 func (*SourceInsight) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{72}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{75}
 }
 
 func (x *SourceInsight) GetSource() *ActivitySource {
@@ -6972,7 +7180,7 @@ type FieldProvenance struct {
 
 func (x *FieldProvenance) Reset() {
 	*x = FieldProvenance{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[73]
+	mi := &file_cairn_v1_activity_proto_msgTypes[76]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6984,7 +7192,7 @@ func (x *FieldProvenance) String() string {
 func (*FieldProvenance) ProtoMessage() {}
 
 func (x *FieldProvenance) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[73]
+	mi := &file_cairn_v1_activity_proto_msgTypes[76]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6997,7 +7205,7 @@ func (x *FieldProvenance) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FieldProvenance.ProtoReflect.Descriptor instead.
 func (*FieldProvenance) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{73}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{76}
 }
 
 func (x *FieldProvenance) GetField() string {
@@ -7055,7 +7263,7 @@ type GetActivityManageInfoResponse struct {
 
 func (x *GetActivityManageInfoResponse) Reset() {
 	*x = GetActivityManageInfoResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[74]
+	mi := &file_cairn_v1_activity_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7067,7 +7275,7 @@ func (x *GetActivityManageInfoResponse) String() string {
 func (*GetActivityManageInfoResponse) ProtoMessage() {}
 
 func (x *GetActivityManageInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[74]
+	mi := &file_cairn_v1_activity_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7080,7 +7288,7 @@ func (x *GetActivityManageInfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityManageInfoResponse.ProtoReflect.Descriptor instead.
 func (*GetActivityManageInfoResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{74}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *GetActivityManageInfoResponse) GetMergedAt() *timestamppb.Timestamp {
@@ -7121,7 +7329,7 @@ type GetParsedSourceRequest struct {
 
 func (x *GetParsedSourceRequest) Reset() {
 	*x = GetParsedSourceRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[75]
+	mi := &file_cairn_v1_activity_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7133,7 +7341,7 @@ func (x *GetParsedSourceRequest) String() string {
 func (*GetParsedSourceRequest) ProtoMessage() {}
 
 func (x *GetParsedSourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[75]
+	mi := &file_cairn_v1_activity_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7146,7 +7354,7 @@ func (x *GetParsedSourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetParsedSourceRequest.ProtoReflect.Descriptor instead.
 func (*GetParsedSourceRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{75}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *GetParsedSourceRequest) GetActivityId() string {
@@ -7172,7 +7380,7 @@ type GetParsedSourceResponse struct {
 
 func (x *GetParsedSourceResponse) Reset() {
 	*x = GetParsedSourceResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[76]
+	mi := &file_cairn_v1_activity_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7184,7 +7392,7 @@ func (x *GetParsedSourceResponse) String() string {
 func (*GetParsedSourceResponse) ProtoMessage() {}
 
 func (x *GetParsedSourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[76]
+	mi := &file_cairn_v1_activity_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7197,7 +7405,7 @@ func (x *GetParsedSourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetParsedSourceResponse.ProtoReflect.Descriptor instead.
 func (*GetParsedSourceResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{76}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *GetParsedSourceResponse) GetPayload() *ActivitySourcePayload {
@@ -7232,7 +7440,7 @@ type Attachment struct {
 
 func (x *Attachment) Reset() {
 	*x = Attachment{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[77]
+	mi := &file_cairn_v1_activity_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7244,7 +7452,7 @@ func (x *Attachment) String() string {
 func (*Attachment) ProtoMessage() {}
 
 func (x *Attachment) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[77]
+	mi := &file_cairn_v1_activity_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7257,7 +7465,7 @@ func (x *Attachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attachment.ProtoReflect.Descriptor instead.
 func (*Attachment) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{77}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *Attachment) GetId() string {
@@ -7346,7 +7554,7 @@ type ListAttachmentsRequest struct {
 
 func (x *ListAttachmentsRequest) Reset() {
 	*x = ListAttachmentsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[78]
+	mi := &file_cairn_v1_activity_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7358,7 +7566,7 @@ func (x *ListAttachmentsRequest) String() string {
 func (*ListAttachmentsRequest) ProtoMessage() {}
 
 func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[78]
+	mi := &file_cairn_v1_activity_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7371,7 +7579,7 @@ func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAttachmentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAttachmentsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{78}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ListAttachmentsRequest) GetActivityId() string {
@@ -7390,7 +7598,7 @@ type ListAttachmentsResponse struct {
 
 func (x *ListAttachmentsResponse) Reset() {
 	*x = ListAttachmentsResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[79]
+	mi := &file_cairn_v1_activity_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7402,7 +7610,7 @@ func (x *ListAttachmentsResponse) String() string {
 func (*ListAttachmentsResponse) ProtoMessage() {}
 
 func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[79]
+	mi := &file_cairn_v1_activity_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7415,7 +7623,7 @@ func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAttachmentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAttachmentsResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{79}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ListAttachmentsResponse) GetAttachments() []*Attachment {
@@ -7434,7 +7642,7 @@ type GetActivityMapImageRequest struct {
 
 func (x *GetActivityMapImageRequest) Reset() {
 	*x = GetActivityMapImageRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[80]
+	mi := &file_cairn_v1_activity_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7446,7 +7654,7 @@ func (x *GetActivityMapImageRequest) String() string {
 func (*GetActivityMapImageRequest) ProtoMessage() {}
 
 func (x *GetActivityMapImageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[80]
+	mi := &file_cairn_v1_activity_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7459,7 +7667,7 @@ func (x *GetActivityMapImageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityMapImageRequest.ProtoReflect.Descriptor instead.
 func (*GetActivityMapImageRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{80}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *GetActivityMapImageRequest) GetActivityId() string {
@@ -7480,7 +7688,7 @@ type GetActivityMapImageResponse struct {
 
 func (x *GetActivityMapImageResponse) Reset() {
 	*x = GetActivityMapImageResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[81]
+	mi := &file_cairn_v1_activity_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7492,7 +7700,7 @@ func (x *GetActivityMapImageResponse) String() string {
 func (*GetActivityMapImageResponse) ProtoMessage() {}
 
 func (x *GetActivityMapImageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[81]
+	mi := &file_cairn_v1_activity_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7505,7 +7713,7 @@ func (x *GetActivityMapImageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetActivityMapImageResponse.ProtoReflect.Descriptor instead.
 func (*GetActivityMapImageResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{81}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *GetActivityMapImageResponse) GetImage() *ContentUrl {
@@ -7531,7 +7739,7 @@ type GetExportOptionsRequest struct {
 
 func (x *GetExportOptionsRequest) Reset() {
 	*x = GetExportOptionsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[82]
+	mi := &file_cairn_v1_activity_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7543,7 +7751,7 @@ func (x *GetExportOptionsRequest) String() string {
 func (*GetExportOptionsRequest) ProtoMessage() {}
 
 func (x *GetExportOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[82]
+	mi := &file_cairn_v1_activity_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7556,7 +7764,7 @@ func (x *GetExportOptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetExportOptionsRequest.ProtoReflect.Descriptor instead.
 func (*GetExportOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{82}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *GetExportOptionsRequest) GetActivityId() string {
@@ -7577,7 +7785,7 @@ type GetExportOptionsResponse struct {
 
 func (x *GetExportOptionsResponse) Reset() {
 	*x = GetExportOptionsResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[83]
+	mi := &file_cairn_v1_activity_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7589,7 +7797,7 @@ func (x *GetExportOptionsResponse) String() string {
 func (*GetExportOptionsResponse) ProtoMessage() {}
 
 func (x *GetExportOptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[83]
+	mi := &file_cairn_v1_activity_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7602,7 +7810,7 @@ func (x *GetExportOptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetExportOptionsResponse.ProtoReflect.Descriptor instead.
 func (*GetExportOptionsResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{83}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *GetExportOptionsResponse) GetAvailable() map[string]bool {
@@ -7624,7 +7832,7 @@ type ExportActivityRequest struct {
 
 func (x *ExportActivityRequest) Reset() {
 	*x = ExportActivityRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[84]
+	mi := &file_cairn_v1_activity_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7636,7 +7844,7 @@ func (x *ExportActivityRequest) String() string {
 func (*ExportActivityRequest) ProtoMessage() {}
 
 func (x *ExportActivityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[84]
+	mi := &file_cairn_v1_activity_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7649,7 +7857,7 @@ func (x *ExportActivityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportActivityRequest.ProtoReflect.Descriptor instead.
 func (*ExportActivityRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{84}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *ExportActivityRequest) GetActivityId() string {
@@ -7685,7 +7893,7 @@ type ExportActivityResponse struct {
 
 func (x *ExportActivityResponse) Reset() {
 	*x = ExportActivityResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[85]
+	mi := &file_cairn_v1_activity_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7697,7 +7905,7 @@ func (x *ExportActivityResponse) String() string {
 func (*ExportActivityResponse) ProtoMessage() {}
 
 func (x *ExportActivityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[85]
+	mi := &file_cairn_v1_activity_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7710,7 +7918,7 @@ func (x *ExportActivityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportActivityResponse.ProtoReflect.Descriptor instead.
 func (*ExportActivityResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{85}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *ExportActivityResponse) GetFile() *ContentUrl {
@@ -7745,7 +7953,7 @@ type ListBestEffortsRequest struct {
 
 func (x *ListBestEffortsRequest) Reset() {
 	*x = ListBestEffortsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[86]
+	mi := &file_cairn_v1_activity_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7757,7 +7965,7 @@ func (x *ListBestEffortsRequest) String() string {
 func (*ListBestEffortsRequest) ProtoMessage() {}
 
 func (x *ListBestEffortsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[86]
+	mi := &file_cairn_v1_activity_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7770,7 +7978,7 @@ func (x *ListBestEffortsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBestEffortsRequest.ProtoReflect.Descriptor instead.
 func (*ListBestEffortsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{86}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *ListBestEffortsRequest) GetActivityId() string {
@@ -7796,7 +8004,7 @@ type ListBestEffortsResponse struct {
 
 func (x *ListBestEffortsResponse) Reset() {
 	*x = ListBestEffortsResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[87]
+	mi := &file_cairn_v1_activity_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7808,7 +8016,7 @@ func (x *ListBestEffortsResponse) String() string {
 func (*ListBestEffortsResponse) ProtoMessage() {}
 
 func (x *ListBestEffortsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[87]
+	mi := &file_cairn_v1_activity_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7821,7 +8029,7 @@ func (x *ListBestEffortsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListBestEffortsResponse.ProtoReflect.Descriptor instead.
 func (*ListBestEffortsResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{87}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *ListBestEffortsResponse) GetEfforts() []*BestEffort {
@@ -7846,7 +8054,7 @@ type ListRecordsRequest struct {
 
 func (x *ListRecordsRequest) Reset() {
 	*x = ListRecordsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[88]
+	mi := &file_cairn_v1_activity_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7858,7 +8066,7 @@ func (x *ListRecordsRequest) String() string {
 func (*ListRecordsRequest) ProtoMessage() {}
 
 func (x *ListRecordsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[88]
+	mi := &file_cairn_v1_activity_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7871,7 +8079,7 @@ func (x *ListRecordsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRecordsRequest.ProtoReflect.Descriptor instead.
 func (*ListRecordsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{88}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *ListRecordsRequest) GetActivityType() ActivityType {
@@ -7911,7 +8119,7 @@ type ListRecordsResponse struct {
 
 func (x *ListRecordsResponse) Reset() {
 	*x = ListRecordsResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[89]
+	mi := &file_cairn_v1_activity_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7923,7 +8131,7 @@ func (x *ListRecordsResponse) String() string {
 func (*ListRecordsResponse) ProtoMessage() {}
 
 func (x *ListRecordsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[89]
+	mi := &file_cairn_v1_activity_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7936,7 +8144,7 @@ func (x *ListRecordsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRecordsResponse.ProtoReflect.Descriptor instead.
 func (*ListRecordsResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{89}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *ListRecordsResponse) GetRecords() []*UserRecord {
@@ -7959,7 +8167,7 @@ type CreateCustomBestEffortRequest struct {
 
 func (x *CreateCustomBestEffortRequest) Reset() {
 	*x = CreateCustomBestEffortRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[90]
+	mi := &file_cairn_v1_activity_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7971,7 +8179,7 @@ func (x *CreateCustomBestEffortRequest) String() string {
 func (*CreateCustomBestEffortRequest) ProtoMessage() {}
 
 func (x *CreateCustomBestEffortRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[90]
+	mi := &file_cairn_v1_activity_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7984,7 +8192,7 @@ func (x *CreateCustomBestEffortRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCustomBestEffortRequest.ProtoReflect.Descriptor instead.
 func (*CreateCustomBestEffortRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{90}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{93}
 }
 
 func (x *CreateCustomBestEffortRequest) GetActivityType() ActivityType {
@@ -8031,7 +8239,7 @@ type CreateCustomBestEffortResponse struct {
 
 func (x *CreateCustomBestEffortResponse) Reset() {
 	*x = CreateCustomBestEffortResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[91]
+	mi := &file_cairn_v1_activity_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8043,7 +8251,7 @@ func (x *CreateCustomBestEffortResponse) String() string {
 func (*CreateCustomBestEffortResponse) ProtoMessage() {}
 
 func (x *CreateCustomBestEffortResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[91]
+	mi := &file_cairn_v1_activity_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8056,7 +8264,7 @@ func (x *CreateCustomBestEffortResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateCustomBestEffortResponse.ProtoReflect.Descriptor instead.
 func (*CreateCustomBestEffortResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{91}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *CreateCustomBestEffortResponse) GetCustomBestEffort() *CustomBestEffort {
@@ -8074,7 +8282,7 @@ type ListCustomBestEffortsRequest struct {
 
 func (x *ListCustomBestEffortsRequest) Reset() {
 	*x = ListCustomBestEffortsRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[92]
+	mi := &file_cairn_v1_activity_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8086,7 +8294,7 @@ func (x *ListCustomBestEffortsRequest) String() string {
 func (*ListCustomBestEffortsRequest) ProtoMessage() {}
 
 func (x *ListCustomBestEffortsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[92]
+	mi := &file_cairn_v1_activity_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8099,7 +8307,7 @@ func (x *ListCustomBestEffortsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCustomBestEffortsRequest.ProtoReflect.Descriptor instead.
 func (*ListCustomBestEffortsRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{92}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{95}
 }
 
 type ListCustomBestEffortsResponse struct {
@@ -8111,7 +8319,7 @@ type ListCustomBestEffortsResponse struct {
 
 func (x *ListCustomBestEffortsResponse) Reset() {
 	*x = ListCustomBestEffortsResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[93]
+	mi := &file_cairn_v1_activity_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8123,7 +8331,7 @@ func (x *ListCustomBestEffortsResponse) String() string {
 func (*ListCustomBestEffortsResponse) ProtoMessage() {}
 
 func (x *ListCustomBestEffortsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[93]
+	mi := &file_cairn_v1_activity_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8136,7 +8344,7 @@ func (x *ListCustomBestEffortsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCustomBestEffortsResponse.ProtoReflect.Descriptor instead.
 func (*ListCustomBestEffortsResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{93}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *ListCustomBestEffortsResponse) GetCustomBestEfforts() []*CustomBestEffort {
@@ -8155,7 +8363,7 @@ type DeleteCustomBestEffortRequest struct {
 
 func (x *DeleteCustomBestEffortRequest) Reset() {
 	*x = DeleteCustomBestEffortRequest{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[94]
+	mi := &file_cairn_v1_activity_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8167,7 +8375,7 @@ func (x *DeleteCustomBestEffortRequest) String() string {
 func (*DeleteCustomBestEffortRequest) ProtoMessage() {}
 
 func (x *DeleteCustomBestEffortRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[94]
+	mi := &file_cairn_v1_activity_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8180,7 +8388,7 @@ func (x *DeleteCustomBestEffortRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCustomBestEffortRequest.ProtoReflect.Descriptor instead.
 func (*DeleteCustomBestEffortRequest) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{94}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *DeleteCustomBestEffortRequest) GetId() string {
@@ -8198,7 +8406,7 @@ type DeleteCustomBestEffortResponse struct {
 
 func (x *DeleteCustomBestEffortResponse) Reset() {
 	*x = DeleteCustomBestEffortResponse{}
-	mi := &file_cairn_v1_activity_proto_msgTypes[95]
+	mi := &file_cairn_v1_activity_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8210,7 +8418,7 @@ func (x *DeleteCustomBestEffortResponse) String() string {
 func (*DeleteCustomBestEffortResponse) ProtoMessage() {}
 
 func (x *DeleteCustomBestEffortResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cairn_v1_activity_proto_msgTypes[95]
+	mi := &file_cairn_v1_activity_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8223,14 +8431,14 @@ func (x *DeleteCustomBestEffortResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteCustomBestEffortResponse.ProtoReflect.Descriptor instead.
 func (*DeleteCustomBestEffortResponse) Descriptor() ([]byte, []int) {
-	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{95}
+	return file_cairn_v1_activity_proto_rawDescGZIP(), []int{98}
 }
 
 var File_cairn_v1_activity_proto protoreflect.FileDescriptor
 
 const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\n" +
-	"\x17cairn/v1/activity.proto\x12\bcairn.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15cairn/v1/common.proto\"\xdb\f\n" +
+	"\x17cairn/v1/activity.proto\x12\bcairn.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x15cairn/v1/common.proto\"\xa8\r\n" +
 	"\bActivity\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\auser_id\x18\x02 \x01(\tR\x06userId\x12*\n" +
@@ -8277,7 +8485,10 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\tmap_image\x18! \x01(\v2\x14.cairn.v1.ContentUrlR\bmapImage\x12$\n" +
 	"\x0emap_image_etag\x18\" \x01(\tR\fmapImageEtag\x12\x1d\n" +
 	"\n" +
-	"gear_unset\x18# \x01(\bR\tgearUnset\x1aB\n" +
+	"gear_unset\x18# \x01(\bR\tgearUnset\x12<\n" +
+	"\n" +
+	"multisport\x18$ \x01(\v2\x17.cairn.v1.MultisportRefH\x03R\n" +
+	"multisport\x88\x01\x01\x1aB\n" +
 	"\x14MergeProvenanceEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\r\n" +
@@ -8285,7 +8496,12 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\n" +
 	"_start_latB\f\n" +
 	"\n" +
-	"_start_lng\"\xe2\n" +
+	"_start_lngB\r\n" +
+	"\v_multisport\"_\n" +
+	"\rMultisportRef\x12\x14\n" +
+	"\x05group\x18\x01 \x01(\tR\x05group\x12\x1b\n" +
+	"\tleg_index\x18\x02 \x01(\x05R\blegIndex\x12\x1b\n" +
+	"\tleg_count\x18\x03 \x01(\x05R\blegCount\"\xe2\n" +
 	"\n" +
 	"\x0fActivitySummary\x12\"\n" +
 	"\n" +
@@ -8361,7 +8577,8 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"importedAt\x12H\n" +
 	"\x12last_reimported_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\x10lastReimportedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAtJ\x04\b\b\x10\t\"\xc7\t\n" +
+	"updated_at\x18\x13 \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAtJ\x04\b\b\x10\t\"\xd6\n" +
+	"\n" +
 	"\x15ActivitySourcePayload\x12*\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x16.cairn.v1.ActivityTypeR\x04type\x124\n" +
 	"\n" +
@@ -8392,7 +8609,10 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\x05extra\x18\x12 \x03(\v2*.cairn.v1.ActivitySourcePayload.ExtraEntryR\x05extra\x12(\n" +
 	"\x10gear_external_id\x18\x16 \x01(\tR\x0egearExternalId\x12\x1b\n" +
 	"\tgear_name\x18\x17 \x01(\tR\bgearName\x12!\n" +
-	"\fgear_unknown\x18\x18 \x01(\bR\vgearUnknown\x1a8\n" +
+	"\fgear_unknown\x18\x18 \x01(\bR\vgearUnknown\x12)\n" +
+	"\x10multisport_group\x18\x19 \x01(\tR\x0fmultisportGroup\x120\n" +
+	"\x14multisport_leg_index\x18\x1a \x01(\x05R\x12multisportLegIndex\x120\n" +
+	"\x14multisport_leg_count\x18\x1b \x01(\x05R\x12multisportLegCount\x1a8\n" +
 	"\n" +
 	"ExtraEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -8769,11 +8989,12 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\x04tags\x18\x06 \x03(\tR\x04tagsB\f\n" +
 	"\n" +
 	"_type_hintB\x12\n" +
-	"\x10_discipline_hint\"P\n" +
+	"\x10_discipline_hint\"s\n" +
 	"\x16UploadActivityResponse\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1f\n" +
 	"\vactivity_id\x18\x02 \x01(\tR\n" +
-	"activityId\"2\n" +
+	"activityId\x12!\n" +
+	"\factivity_ids\x18\x03 \x03(\tR\vactivityIds\"2\n" +
 	"\x0fListLapsRequest\x12\x1f\n" +
 	"\vactivity_id\x18\x01 \x01(\tR\n" +
 	"activityId\"Z\n" +
@@ -8837,7 +9058,12 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\x11_start_distance_mB\x11\n" +
 	"\x0f_end_distance_m\"_\n" +
 	"\"ListActivitySegmentEffortsResponse\x129\n" +
-	"\aefforts\x18\x01 \x03(\v2\x1f.cairn.v1.ActivitySegmentEffortR\aefforts\"?\n" +
+	"\aefforts\x18\x01 \x03(\v2\x1f.cairn.v1.ActivitySegmentEffortR\aefforts\"<\n" +
+	"\x19ListMultisportLegsRequest\x12\x1f\n" +
+	"\vactivity_id\x18\x01 \x01(\tR\n" +
+	"activityId\"D\n" +
+	"\x1aListMultisportLegsResponse\x12&\n" +
+	"\x04legs\x18\x01 \x03(\v2\x12.cairn.v1.ActivityR\x04legs\"?\n" +
 	"\x1cListSimilarActivitiesRequest\x12\x1f\n" +
 	"\vactivity_id\x18\x01 \x01(\tR\n" +
 	"activityId\"\x9a\x04\n" +
@@ -9034,7 +9260,7 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\tGearSetBy\x12\x1b\n" +
 	"\x17GEAR_SET_BY_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11GEAR_SET_BY_MERGE\x10\x01\x12\x14\n" +
-	"\x10GEAR_SET_BY_USER\x10\x02*\xf2\x03\n" +
+	"\x10GEAR_SET_BY_USER\x10\x02*\x90\x04\n" +
 	"\fActivityType\x12\x1d\n" +
 	"\x19ACTIVITY_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ACTIVITY_TYPE_RIDE\x10\x01\x12\x15\n" +
@@ -9055,7 +9281,8 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\x13ACTIVITY_TYPE_CLIMB\x10\x0f\x12\x18\n" +
 	"\x14ACTIVITY_TYPE_TENNIS\x10\x10\x12\x1c\n" +
 	"\x18ACTIVITY_TYPE_ELLIPTICAL\x10\x11\x12\x1c\n" +
-	"\x18ACTIVITY_TYPE_WHEELCHAIR\x10\x12*\xc4\x03\n" +
+	"\x18ACTIVITY_TYPE_WHEELCHAIR\x10\x12\x12\x1c\n" +
+	"\x18ACTIVITY_TYPE_TRANSITION\x10\x13*\xc4\x03\n" +
 	"\n" +
 	"Discipline\x12\x1a\n" +
 	"\x16DISCIPLINE_UNSPECIFIED\x10\x00\x12\x18\n" +
@@ -9160,7 +9387,7 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\x19EXPORT_FORMAT_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11EXPORT_FORMAT_GPX\x10\x01\x12\x15\n" +
 	"\x11EXPORT_FORMAT_TCX\x10\x02\x12\x15\n" +
-	"\x11EXPORT_FORMAT_FIT\x10\x032\xfc\x19\n" +
+	"\x11EXPORT_FORMAT_FIT\x10\x032\xe2\x1a\n" +
 	"\x0fActivityService\x12S\n" +
 	"\x0eListActivities\x12\x1f.cairn.v1.ListActivitiesRequest\x1a .cairn.v1.ListActivitiesResponse\x12^\n" +
 	"\x10SearchActivities\x12!.cairn.v1.SearchActivitiesRequest\x1a\".cairn.v1.SearchActivitiesResponse\"\x03\x90\x02\x01\x12J\n" +
@@ -9182,7 +9409,8 @@ const file_cairn_v1_activity_proto_rawDesc = "" +
 	"\bListLaps\x12\x19.cairn.v1.ListLapsRequest\x1a\x1a.cairn.v1.ListLapsResponse\"\x03\x90\x02\x01\x12^\n" +
 	"\x10GetActivityZones\x12!.cairn.v1.GetActivityZonesRequest\x1a\".cairn.v1.GetActivityZonesResponse\"\x03\x90\x02\x01\x12|\n" +
 	"\x1aListActivitySegmentEfforts\x12+.cairn.v1.ListActivitySegmentEffortsRequest\x1a,.cairn.v1.ListActivitySegmentEffortsResponse\"\x03\x90\x02\x01\x12m\n" +
-	"\x15ListSimilarActivities\x12&.cairn.v1.ListSimilarActivitiesRequest\x1a'.cairn.v1.ListSimilarActivitiesResponse\"\x03\x90\x02\x01\x12[\n" +
+	"\x15ListSimilarActivities\x12&.cairn.v1.ListSimilarActivitiesRequest\x1a'.cairn.v1.ListSimilarActivitiesResponse\"\x03\x90\x02\x01\x12d\n" +
+	"\x12ListMultisportLegs\x12#.cairn.v1.ListMultisportLegsRequest\x1a$.cairn.v1.ListMultisportLegsResponse\"\x03\x90\x02\x01\x12[\n" +
 	"\x0fGetMergedStream\x12 .cairn.v1.GetMergedStreamRequest\x1a!.cairn.v1.GetMergedStreamResponse\"\x03\x90\x02\x01\x12I\n" +
 	"\tListKudos\x12\x1a.cairn.v1.ListKudosRequest\x1a\x1b.cairn.v1.ListKudosResponse\"\x03\x90\x02\x01\x12R\n" +
 	"\fListComments\x12\x1d.cairn.v1.ListCommentsRequest\x1a\x1e.cairn.v1.ListCommentsResponse\"\x03\x90\x02\x01\x12m\n" +
@@ -9212,7 +9440,7 @@ func file_cairn_v1_activity_proto_rawDescGZIP() []byte {
 }
 
 var file_cairn_v1_activity_proto_enumTypes = make([]protoimpl.EnumInfo, 14)
-var file_cairn_v1_activity_proto_msgTypes = make([]protoimpl.MessageInfo, 102)
+var file_cairn_v1_activity_proto_msgTypes = make([]protoimpl.MessageInfo, 105)
 var file_cairn_v1_activity_proto_goTypes = []any{
 	(GearSetBy)(0),                             // 0: cairn.v1.GearSetBy
 	(ActivityType)(0),                          // 1: cairn.v1.ActivityType
@@ -9229,342 +9457,349 @@ var file_cairn_v1_activity_proto_goTypes = []any{
 	(ExportFormat)(0),                          // 12: cairn.v1.ExportFormat
 	(ActivityFilter_Flag)(0),                   // 13: cairn.v1.ActivityFilter.Flag
 	(*Activity)(nil),                           // 14: cairn.v1.Activity
-	(*ActivitySummary)(nil),                    // 15: cairn.v1.ActivitySummary
-	(*ActivitySource)(nil),                     // 16: cairn.v1.ActivitySource
-	(*ActivitySourcePayload)(nil),              // 17: cairn.v1.ActivitySourcePayload
-	(*ActivityLap)(nil),                        // 18: cairn.v1.ActivityLap
-	(*StreamSummary)(nil),                      // 19: cairn.v1.StreamSummary
-	(*ProviderSegmentEffort)(nil),              // 20: cairn.v1.ProviderSegmentEffort
-	(*ProviderBestEffort)(nil),                 // 21: cairn.v1.ProviderBestEffort
-	(*ActivityStream)(nil),                     // 22: cairn.v1.ActivityStream
-	(*BestEffort)(nil),                         // 23: cairn.v1.BestEffort
-	(*UserRecord)(nil),                         // 24: cairn.v1.UserRecord
-	(*CustomBestEffort)(nil),                   // 25: cairn.v1.CustomBestEffort
-	(*ListActivitiesRequest)(nil),              // 26: cairn.v1.ListActivitiesRequest
-	(*ActivityFilter)(nil),                     // 27: cairn.v1.ActivityFilter
-	(*ActivityFacets)(nil),                     // 28: cairn.v1.ActivityFacets
-	(*SearchActivitiesRequest)(nil),            // 29: cairn.v1.SearchActivitiesRequest
-	(*SearchActivitiesResponse)(nil),           // 30: cairn.v1.SearchActivitiesResponse
-	(*ListActivitiesResponse)(nil),             // 31: cairn.v1.ListActivitiesResponse
-	(*GetActivityRequest)(nil),                 // 32: cairn.v1.GetActivityRequest
-	(*GetActivityResponse)(nil),                // 33: cairn.v1.GetActivityResponse
-	(*UpdateActivityRequest)(nil),              // 34: cairn.v1.UpdateActivityRequest
-	(*UpdateActivityResponse)(nil),             // 35: cairn.v1.UpdateActivityResponse
-	(*DeleteActivityRequest)(nil),              // 36: cairn.v1.DeleteActivityRequest
-	(*DeleteActivityResponse)(nil),             // 37: cairn.v1.DeleteActivityResponse
-	(*StreamActivityEventsRequest)(nil),        // 38: cairn.v1.StreamActivityEventsRequest
-	(*ActivityEvent)(nil),                      // 39: cairn.v1.ActivityEvent
-	(*ListActivitySourcesRequest)(nil),         // 40: cairn.v1.ListActivitySourcesRequest
-	(*ListActivitySourcesResponse)(nil),        // 41: cairn.v1.ListActivitySourcesResponse
-	(*ReimportSourceRequest)(nil),              // 42: cairn.v1.ReimportSourceRequest
-	(*ReimportSourceResponse)(nil),             // 43: cairn.v1.ReimportSourceResponse
-	(*PreviewSourceReimportRequest)(nil),       // 44: cairn.v1.PreviewSourceReimportRequest
-	(*PreviewSourceReimportResponse)(nil),      // 45: cairn.v1.PreviewSourceReimportResponse
-	(*FieldChange)(nil),                        // 46: cairn.v1.FieldChange
-	(*SourcePreview)(nil),                      // 47: cairn.v1.SourcePreview
-	(*GetSourcePreviewRequest)(nil),            // 48: cairn.v1.GetSourcePreviewRequest
-	(*GetSourcePreviewResponse)(nil),           // 49: cairn.v1.GetSourcePreviewResponse
-	(*CommitSourcePreviewRequest)(nil),         // 50: cairn.v1.CommitSourcePreviewRequest
-	(*CommitSourcePreviewResponse)(nil),        // 51: cairn.v1.CommitSourcePreviewResponse
-	(*DiscardSourcePreviewRequest)(nil),        // 52: cairn.v1.DiscardSourcePreviewRequest
-	(*DiscardSourcePreviewResponse)(nil),       // 53: cairn.v1.DiscardSourcePreviewResponse
-	(*LinkSourceToActivityRequest)(nil),        // 54: cairn.v1.LinkSourceToActivityRequest
-	(*LinkSourceToActivityResponse)(nil),       // 55: cairn.v1.LinkSourceToActivityResponse
-	(*DetachSourceRequest)(nil),                // 56: cairn.v1.DetachSourceRequest
-	(*DetachSourceResponse)(nil),               // 57: cairn.v1.DetachSourceResponse
-	(*GetActivityStreamRequest)(nil),           // 58: cairn.v1.GetActivityStreamRequest
-	(*GetActivityStreamResponse)(nil),          // 59: cairn.v1.GetActivityStreamResponse
-	(*PresignActivityUploadRequest)(nil),       // 60: cairn.v1.PresignActivityUploadRequest
-	(*PresignActivityUploadResponse)(nil),      // 61: cairn.v1.PresignActivityUploadResponse
-	(*UploadActivityRequest)(nil),              // 62: cairn.v1.UploadActivityRequest
-	(*UploadActivityResponse)(nil),             // 63: cairn.v1.UploadActivityResponse
-	(*ListLapsRequest)(nil),                    // 64: cairn.v1.ListLapsRequest
-	(*ListLapsResponse)(nil),                   // 65: cairn.v1.ListLapsResponse
-	(*GetActivityZonesRequest)(nil),            // 66: cairn.v1.GetActivityZonesRequest
-	(*ZoneBand)(nil),                           // 67: cairn.v1.ZoneBand
-	(*ZoneSummary)(nil),                        // 68: cairn.v1.ZoneSummary
-	(*Decoupling)(nil),                         // 69: cairn.v1.Decoupling
-	(*GetActivityZonesResponse)(nil),           // 70: cairn.v1.GetActivityZonesResponse
-	(*ListActivitySegmentEffortsRequest)(nil),  // 71: cairn.v1.ListActivitySegmentEffortsRequest
-	(*ActivitySegmentEffort)(nil),              // 72: cairn.v1.ActivitySegmentEffort
-	(*ListActivitySegmentEffortsResponse)(nil), // 73: cairn.v1.ListActivitySegmentEffortsResponse
-	(*ListSimilarActivitiesRequest)(nil),       // 74: cairn.v1.ListSimilarActivitiesRequest
-	(*SimilarActivity)(nil),                    // 75: cairn.v1.SimilarActivity
-	(*ListSimilarActivitiesResponse)(nil),      // 76: cairn.v1.ListSimilarActivitiesResponse
-	(*GetMergedStreamRequest)(nil),             // 77: cairn.v1.GetMergedStreamRequest
-	(*MergedChannel)(nil),                      // 78: cairn.v1.MergedChannel
-	(*GetMergedStreamResponse)(nil),            // 79: cairn.v1.GetMergedStreamResponse
-	(*ListKudosRequest)(nil),                   // 80: cairn.v1.ListKudosRequest
-	(*ListKudosResponse)(nil),                  // 81: cairn.v1.ListKudosResponse
-	(*ListCommentsRequest)(nil),                // 82: cairn.v1.ListCommentsRequest
-	(*Comment)(nil),                            // 83: cairn.v1.Comment
-	(*ListCommentsResponse)(nil),               // 84: cairn.v1.ListCommentsResponse
-	(*GetActivityManageInfoRequest)(nil),       // 85: cairn.v1.GetActivityManageInfoRequest
-	(*SourceInsight)(nil),                      // 86: cairn.v1.SourceInsight
-	(*FieldProvenance)(nil),                    // 87: cairn.v1.FieldProvenance
-	(*GetActivityManageInfoResponse)(nil),      // 88: cairn.v1.GetActivityManageInfoResponse
-	(*GetParsedSourceRequest)(nil),             // 89: cairn.v1.GetParsedSourceRequest
-	(*GetParsedSourceResponse)(nil),            // 90: cairn.v1.GetParsedSourceResponse
-	(*Attachment)(nil),                         // 91: cairn.v1.Attachment
-	(*ListAttachmentsRequest)(nil),             // 92: cairn.v1.ListAttachmentsRequest
-	(*ListAttachmentsResponse)(nil),            // 93: cairn.v1.ListAttachmentsResponse
-	(*GetActivityMapImageRequest)(nil),         // 94: cairn.v1.GetActivityMapImageRequest
-	(*GetActivityMapImageResponse)(nil),        // 95: cairn.v1.GetActivityMapImageResponse
-	(*GetExportOptionsRequest)(nil),            // 96: cairn.v1.GetExportOptionsRequest
-	(*GetExportOptionsResponse)(nil),           // 97: cairn.v1.GetExportOptionsResponse
-	(*ExportActivityRequest)(nil),              // 98: cairn.v1.ExportActivityRequest
-	(*ExportActivityResponse)(nil),             // 99: cairn.v1.ExportActivityResponse
-	(*ListBestEffortsRequest)(nil),             // 100: cairn.v1.ListBestEffortsRequest
-	(*ListBestEffortsResponse)(nil),            // 101: cairn.v1.ListBestEffortsResponse
-	(*ListRecordsRequest)(nil),                 // 102: cairn.v1.ListRecordsRequest
-	(*ListRecordsResponse)(nil),                // 103: cairn.v1.ListRecordsResponse
-	(*CreateCustomBestEffortRequest)(nil),      // 104: cairn.v1.CreateCustomBestEffortRequest
-	(*CreateCustomBestEffortResponse)(nil),     // 105: cairn.v1.CreateCustomBestEffortResponse
-	(*ListCustomBestEffortsRequest)(nil),       // 106: cairn.v1.ListCustomBestEffortsRequest
-	(*ListCustomBestEffortsResponse)(nil),      // 107: cairn.v1.ListCustomBestEffortsResponse
-	(*DeleteCustomBestEffortRequest)(nil),      // 108: cairn.v1.DeleteCustomBestEffortRequest
-	(*DeleteCustomBestEffortResponse)(nil),     // 109: cairn.v1.DeleteCustomBestEffortResponse
-	nil,                                        // 110: cairn.v1.Activity.MergeProvenanceEntry
-	nil,                                        // 111: cairn.v1.ActivitySourcePayload.ExtraEntry
-	nil,                                        // 112: cairn.v1.ActivityEvent.I18nParamsEntry
-	nil,                                        // 113: cairn.v1.PresignActivityUploadResponse.RequiredHeadersEntry
-	nil,                                        // 114: cairn.v1.GetMergedStreamResponse.ChannelsEntry
-	nil,                                        // 115: cairn.v1.GetExportOptionsResponse.AvailableEntry
-	(*timestamppb.Timestamp)(nil),              // 116: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),                // 117: google.protobuf.Duration
-	(*ContentUrl)(nil),                         // 118: cairn.v1.ContentUrl
-	(*EncodedPolyline)(nil),                    // 119: cairn.v1.EncodedPolyline
-	(*TimeRange)(nil),                          // 120: cairn.v1.TimeRange
-	(*PageRequest)(nil),                        // 121: cairn.v1.PageRequest
-	(*Facet)(nil),                              // 122: cairn.v1.Facet
-	(*PageResponse)(nil),                       // 123: cairn.v1.PageResponse
-	(*UserCard)(nil),                           // 124: cairn.v1.UserCard
+	(*MultisportRef)(nil),                      // 15: cairn.v1.MultisportRef
+	(*ActivitySummary)(nil),                    // 16: cairn.v1.ActivitySummary
+	(*ActivitySource)(nil),                     // 17: cairn.v1.ActivitySource
+	(*ActivitySourcePayload)(nil),              // 18: cairn.v1.ActivitySourcePayload
+	(*ActivityLap)(nil),                        // 19: cairn.v1.ActivityLap
+	(*StreamSummary)(nil),                      // 20: cairn.v1.StreamSummary
+	(*ProviderSegmentEffort)(nil),              // 21: cairn.v1.ProviderSegmentEffort
+	(*ProviderBestEffort)(nil),                 // 22: cairn.v1.ProviderBestEffort
+	(*ActivityStream)(nil),                     // 23: cairn.v1.ActivityStream
+	(*BestEffort)(nil),                         // 24: cairn.v1.BestEffort
+	(*UserRecord)(nil),                         // 25: cairn.v1.UserRecord
+	(*CustomBestEffort)(nil),                   // 26: cairn.v1.CustomBestEffort
+	(*ListActivitiesRequest)(nil),              // 27: cairn.v1.ListActivitiesRequest
+	(*ActivityFilter)(nil),                     // 28: cairn.v1.ActivityFilter
+	(*ActivityFacets)(nil),                     // 29: cairn.v1.ActivityFacets
+	(*SearchActivitiesRequest)(nil),            // 30: cairn.v1.SearchActivitiesRequest
+	(*SearchActivitiesResponse)(nil),           // 31: cairn.v1.SearchActivitiesResponse
+	(*ListActivitiesResponse)(nil),             // 32: cairn.v1.ListActivitiesResponse
+	(*GetActivityRequest)(nil),                 // 33: cairn.v1.GetActivityRequest
+	(*GetActivityResponse)(nil),                // 34: cairn.v1.GetActivityResponse
+	(*UpdateActivityRequest)(nil),              // 35: cairn.v1.UpdateActivityRequest
+	(*UpdateActivityResponse)(nil),             // 36: cairn.v1.UpdateActivityResponse
+	(*DeleteActivityRequest)(nil),              // 37: cairn.v1.DeleteActivityRequest
+	(*DeleteActivityResponse)(nil),             // 38: cairn.v1.DeleteActivityResponse
+	(*StreamActivityEventsRequest)(nil),        // 39: cairn.v1.StreamActivityEventsRequest
+	(*ActivityEvent)(nil),                      // 40: cairn.v1.ActivityEvent
+	(*ListActivitySourcesRequest)(nil),         // 41: cairn.v1.ListActivitySourcesRequest
+	(*ListActivitySourcesResponse)(nil),        // 42: cairn.v1.ListActivitySourcesResponse
+	(*ReimportSourceRequest)(nil),              // 43: cairn.v1.ReimportSourceRequest
+	(*ReimportSourceResponse)(nil),             // 44: cairn.v1.ReimportSourceResponse
+	(*PreviewSourceReimportRequest)(nil),       // 45: cairn.v1.PreviewSourceReimportRequest
+	(*PreviewSourceReimportResponse)(nil),      // 46: cairn.v1.PreviewSourceReimportResponse
+	(*FieldChange)(nil),                        // 47: cairn.v1.FieldChange
+	(*SourcePreview)(nil),                      // 48: cairn.v1.SourcePreview
+	(*GetSourcePreviewRequest)(nil),            // 49: cairn.v1.GetSourcePreviewRequest
+	(*GetSourcePreviewResponse)(nil),           // 50: cairn.v1.GetSourcePreviewResponse
+	(*CommitSourcePreviewRequest)(nil),         // 51: cairn.v1.CommitSourcePreviewRequest
+	(*CommitSourcePreviewResponse)(nil),        // 52: cairn.v1.CommitSourcePreviewResponse
+	(*DiscardSourcePreviewRequest)(nil),        // 53: cairn.v1.DiscardSourcePreviewRequest
+	(*DiscardSourcePreviewResponse)(nil),       // 54: cairn.v1.DiscardSourcePreviewResponse
+	(*LinkSourceToActivityRequest)(nil),        // 55: cairn.v1.LinkSourceToActivityRequest
+	(*LinkSourceToActivityResponse)(nil),       // 56: cairn.v1.LinkSourceToActivityResponse
+	(*DetachSourceRequest)(nil),                // 57: cairn.v1.DetachSourceRequest
+	(*DetachSourceResponse)(nil),               // 58: cairn.v1.DetachSourceResponse
+	(*GetActivityStreamRequest)(nil),           // 59: cairn.v1.GetActivityStreamRequest
+	(*GetActivityStreamResponse)(nil),          // 60: cairn.v1.GetActivityStreamResponse
+	(*PresignActivityUploadRequest)(nil),       // 61: cairn.v1.PresignActivityUploadRequest
+	(*PresignActivityUploadResponse)(nil),      // 62: cairn.v1.PresignActivityUploadResponse
+	(*UploadActivityRequest)(nil),              // 63: cairn.v1.UploadActivityRequest
+	(*UploadActivityResponse)(nil),             // 64: cairn.v1.UploadActivityResponse
+	(*ListLapsRequest)(nil),                    // 65: cairn.v1.ListLapsRequest
+	(*ListLapsResponse)(nil),                   // 66: cairn.v1.ListLapsResponse
+	(*GetActivityZonesRequest)(nil),            // 67: cairn.v1.GetActivityZonesRequest
+	(*ZoneBand)(nil),                           // 68: cairn.v1.ZoneBand
+	(*ZoneSummary)(nil),                        // 69: cairn.v1.ZoneSummary
+	(*Decoupling)(nil),                         // 70: cairn.v1.Decoupling
+	(*GetActivityZonesResponse)(nil),           // 71: cairn.v1.GetActivityZonesResponse
+	(*ListActivitySegmentEffortsRequest)(nil),  // 72: cairn.v1.ListActivitySegmentEffortsRequest
+	(*ActivitySegmentEffort)(nil),              // 73: cairn.v1.ActivitySegmentEffort
+	(*ListActivitySegmentEffortsResponse)(nil), // 74: cairn.v1.ListActivitySegmentEffortsResponse
+	(*ListMultisportLegsRequest)(nil),          // 75: cairn.v1.ListMultisportLegsRequest
+	(*ListMultisportLegsResponse)(nil),         // 76: cairn.v1.ListMultisportLegsResponse
+	(*ListSimilarActivitiesRequest)(nil),       // 77: cairn.v1.ListSimilarActivitiesRequest
+	(*SimilarActivity)(nil),                    // 78: cairn.v1.SimilarActivity
+	(*ListSimilarActivitiesResponse)(nil),      // 79: cairn.v1.ListSimilarActivitiesResponse
+	(*GetMergedStreamRequest)(nil),             // 80: cairn.v1.GetMergedStreamRequest
+	(*MergedChannel)(nil),                      // 81: cairn.v1.MergedChannel
+	(*GetMergedStreamResponse)(nil),            // 82: cairn.v1.GetMergedStreamResponse
+	(*ListKudosRequest)(nil),                   // 83: cairn.v1.ListKudosRequest
+	(*ListKudosResponse)(nil),                  // 84: cairn.v1.ListKudosResponse
+	(*ListCommentsRequest)(nil),                // 85: cairn.v1.ListCommentsRequest
+	(*Comment)(nil),                            // 86: cairn.v1.Comment
+	(*ListCommentsResponse)(nil),               // 87: cairn.v1.ListCommentsResponse
+	(*GetActivityManageInfoRequest)(nil),       // 88: cairn.v1.GetActivityManageInfoRequest
+	(*SourceInsight)(nil),                      // 89: cairn.v1.SourceInsight
+	(*FieldProvenance)(nil),                    // 90: cairn.v1.FieldProvenance
+	(*GetActivityManageInfoResponse)(nil),      // 91: cairn.v1.GetActivityManageInfoResponse
+	(*GetParsedSourceRequest)(nil),             // 92: cairn.v1.GetParsedSourceRequest
+	(*GetParsedSourceResponse)(nil),            // 93: cairn.v1.GetParsedSourceResponse
+	(*Attachment)(nil),                         // 94: cairn.v1.Attachment
+	(*ListAttachmentsRequest)(nil),             // 95: cairn.v1.ListAttachmentsRequest
+	(*ListAttachmentsResponse)(nil),            // 96: cairn.v1.ListAttachmentsResponse
+	(*GetActivityMapImageRequest)(nil),         // 97: cairn.v1.GetActivityMapImageRequest
+	(*GetActivityMapImageResponse)(nil),        // 98: cairn.v1.GetActivityMapImageResponse
+	(*GetExportOptionsRequest)(nil),            // 99: cairn.v1.GetExportOptionsRequest
+	(*GetExportOptionsResponse)(nil),           // 100: cairn.v1.GetExportOptionsResponse
+	(*ExportActivityRequest)(nil),              // 101: cairn.v1.ExportActivityRequest
+	(*ExportActivityResponse)(nil),             // 102: cairn.v1.ExportActivityResponse
+	(*ListBestEffortsRequest)(nil),             // 103: cairn.v1.ListBestEffortsRequest
+	(*ListBestEffortsResponse)(nil),            // 104: cairn.v1.ListBestEffortsResponse
+	(*ListRecordsRequest)(nil),                 // 105: cairn.v1.ListRecordsRequest
+	(*ListRecordsResponse)(nil),                // 106: cairn.v1.ListRecordsResponse
+	(*CreateCustomBestEffortRequest)(nil),      // 107: cairn.v1.CreateCustomBestEffortRequest
+	(*CreateCustomBestEffortResponse)(nil),     // 108: cairn.v1.CreateCustomBestEffortResponse
+	(*ListCustomBestEffortsRequest)(nil),       // 109: cairn.v1.ListCustomBestEffortsRequest
+	(*ListCustomBestEffortsResponse)(nil),      // 110: cairn.v1.ListCustomBestEffortsResponse
+	(*DeleteCustomBestEffortRequest)(nil),      // 111: cairn.v1.DeleteCustomBestEffortRequest
+	(*DeleteCustomBestEffortResponse)(nil),     // 112: cairn.v1.DeleteCustomBestEffortResponse
+	nil,                                        // 113: cairn.v1.Activity.MergeProvenanceEntry
+	nil,                                        // 114: cairn.v1.ActivitySourcePayload.ExtraEntry
+	nil,                                        // 115: cairn.v1.ActivityEvent.I18nParamsEntry
+	nil,                                        // 116: cairn.v1.PresignActivityUploadResponse.RequiredHeadersEntry
+	nil,                                        // 117: cairn.v1.GetMergedStreamResponse.ChannelsEntry
+	nil,                                        // 118: cairn.v1.GetExportOptionsResponse.AvailableEntry
+	(*timestamppb.Timestamp)(nil),              // 119: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),                // 120: google.protobuf.Duration
+	(*ContentUrl)(nil),                         // 121: cairn.v1.ContentUrl
+	(*EncodedPolyline)(nil),                    // 122: cairn.v1.EncodedPolyline
+	(*TimeRange)(nil),                          // 123: cairn.v1.TimeRange
+	(*PageRequest)(nil),                        // 124: cairn.v1.PageRequest
+	(*Facet)(nil),                              // 125: cairn.v1.Facet
+	(*PageResponse)(nil),                       // 126: cairn.v1.PageResponse
+	(*UserCard)(nil),                           // 127: cairn.v1.UserCard
 }
 var file_cairn_v1_activity_proto_depIdxs = []int32{
 	1,   // 0: cairn.v1.Activity.type:type_name -> cairn.v1.ActivityType
 	2,   // 1: cairn.v1.Activity.discipline:type_name -> cairn.v1.Discipline
-	116, // 2: cairn.v1.Activity.start_time:type_name -> google.protobuf.Timestamp
-	116, // 3: cairn.v1.Activity.end_time:type_name -> google.protobuf.Timestamp
-	117, // 4: cairn.v1.Activity.elapsed_duration:type_name -> google.protobuf.Duration
-	117, // 5: cairn.v1.Activity.moving_duration:type_name -> google.protobuf.Duration
-	15,  // 6: cairn.v1.Activity.summary:type_name -> cairn.v1.ActivitySummary
-	16,  // 7: cairn.v1.Activity.sources:type_name -> cairn.v1.ActivitySource
-	110, // 8: cairn.v1.Activity.merge_provenance:type_name -> cairn.v1.Activity.MergeProvenanceEntry
-	116, // 9: cairn.v1.Activity.merged_at:type_name -> google.protobuf.Timestamp
-	116, // 10: cairn.v1.Activity.created_at:type_name -> google.protobuf.Timestamp
-	116, // 11: cairn.v1.Activity.updated_at:type_name -> google.protobuf.Timestamp
+	119, // 2: cairn.v1.Activity.start_time:type_name -> google.protobuf.Timestamp
+	119, // 3: cairn.v1.Activity.end_time:type_name -> google.protobuf.Timestamp
+	120, // 4: cairn.v1.Activity.elapsed_duration:type_name -> google.protobuf.Duration
+	120, // 5: cairn.v1.Activity.moving_duration:type_name -> google.protobuf.Duration
+	16,  // 6: cairn.v1.Activity.summary:type_name -> cairn.v1.ActivitySummary
+	17,  // 7: cairn.v1.Activity.sources:type_name -> cairn.v1.ActivitySource
+	113, // 8: cairn.v1.Activity.merge_provenance:type_name -> cairn.v1.Activity.MergeProvenanceEntry
+	119, // 9: cairn.v1.Activity.merged_at:type_name -> google.protobuf.Timestamp
+	119, // 10: cairn.v1.Activity.created_at:type_name -> google.protobuf.Timestamp
+	119, // 11: cairn.v1.Activity.updated_at:type_name -> google.protobuf.Timestamp
 	3,   // 12: cairn.v1.Activity.privacy:type_name -> cairn.v1.Privacy
-	116, // 13: cairn.v1.Activity.deleted_at:type_name -> google.protobuf.Timestamp
+	119, // 13: cairn.v1.Activity.deleted_at:type_name -> google.protobuf.Timestamp
 	0,   // 14: cairn.v1.Activity.gear_set_by:type_name -> cairn.v1.GearSetBy
-	118, // 15: cairn.v1.Activity.map_image:type_name -> cairn.v1.ContentUrl
-	17,  // 16: cairn.v1.ActivitySource.parsed:type_name -> cairn.v1.ActivitySourcePayload
-	4,   // 17: cairn.v1.ActivitySource.status:type_name -> cairn.v1.ActivitySourceStatus
-	5,   // 18: cairn.v1.ActivitySource.reimport_status:type_name -> cairn.v1.ReimportStatus
-	116, // 19: cairn.v1.ActivitySource.imported_at:type_name -> google.protobuf.Timestamp
-	116, // 20: cairn.v1.ActivitySource.last_reimported_at:type_name -> google.protobuf.Timestamp
-	116, // 21: cairn.v1.ActivitySource.updated_at:type_name -> google.protobuf.Timestamp
-	1,   // 22: cairn.v1.ActivitySourcePayload.type:type_name -> cairn.v1.ActivityType
-	2,   // 23: cairn.v1.ActivitySourcePayload.discipline:type_name -> cairn.v1.Discipline
-	116, // 24: cairn.v1.ActivitySourcePayload.start_time:type_name -> google.protobuf.Timestamp
-	116, // 25: cairn.v1.ActivitySourcePayload.end_time:type_name -> google.protobuf.Timestamp
-	117, // 26: cairn.v1.ActivitySourcePayload.elapsed_duration:type_name -> google.protobuf.Duration
-	117, // 27: cairn.v1.ActivitySourcePayload.moving_duration:type_name -> google.protobuf.Duration
-	15,  // 28: cairn.v1.ActivitySourcePayload.summary:type_name -> cairn.v1.ActivitySummary
-	18,  // 29: cairn.v1.ActivitySourcePayload.laps:type_name -> cairn.v1.ActivityLap
-	19,  // 30: cairn.v1.ActivitySourcePayload.stream_summary:type_name -> cairn.v1.StreamSummary
-	20,  // 31: cairn.v1.ActivitySourcePayload.provider_segment_efforts:type_name -> cairn.v1.ProviderSegmentEffort
-	21,  // 32: cairn.v1.ActivitySourcePayload.provider_best_efforts:type_name -> cairn.v1.ProviderBestEffort
-	111, // 33: cairn.v1.ActivitySourcePayload.extra:type_name -> cairn.v1.ActivitySourcePayload.ExtraEntry
-	116, // 34: cairn.v1.ActivityLap.start_time:type_name -> google.protobuf.Timestamp
-	117, // 35: cairn.v1.ActivityLap.elapsed_duration:type_name -> google.protobuf.Duration
-	117, // 36: cairn.v1.ActivityLap.moving_duration:type_name -> google.protobuf.Duration
-	6,   // 37: cairn.v1.StreamSummary.channels:type_name -> cairn.v1.StreamChannel
-	119, // 38: cairn.v1.StreamSummary.polyline:type_name -> cairn.v1.EncodedPolyline
-	116, // 39: cairn.v1.ProviderSegmentEffort.start_time:type_name -> google.protobuf.Timestamp
-	117, // 40: cairn.v1.ProviderSegmentEffort.elapsed:type_name -> google.protobuf.Duration
-	117, // 41: cairn.v1.ProviderBestEffort.elapsed:type_name -> google.protobuf.Duration
-	6,   // 42: cairn.v1.ActivityStream.channels:type_name -> cairn.v1.StreamChannel
-	1,   // 43: cairn.v1.BestEffort.activity_type:type_name -> cairn.v1.ActivityType
-	2,   // 44: cairn.v1.BestEffort.discipline:type_name -> cairn.v1.Discipline
-	7,   // 45: cairn.v1.BestEffort.metric:type_name -> cairn.v1.BestEffortMetric
-	8,   // 46: cairn.v1.BestEffort.window_kind:type_name -> cairn.v1.BestEffortWindowKind
-	117, // 47: cairn.v1.BestEffort.duration:type_name -> google.protobuf.Duration
-	116, // 48: cairn.v1.BestEffort.ts:type_name -> google.protobuf.Timestamp
-	1,   // 49: cairn.v1.UserRecord.activity_type:type_name -> cairn.v1.ActivityType
-	2,   // 50: cairn.v1.UserRecord.discipline:type_name -> cairn.v1.Discipline
-	7,   // 51: cairn.v1.UserRecord.metric:type_name -> cairn.v1.BestEffortMetric
-	8,   // 52: cairn.v1.UserRecord.window_kind:type_name -> cairn.v1.BestEffortWindowKind
-	116, // 53: cairn.v1.UserRecord.ts:type_name -> google.protobuf.Timestamp
-	116, // 54: cairn.v1.UserRecord.previous_ts:type_name -> google.protobuf.Timestamp
-	1,   // 55: cairn.v1.CustomBestEffort.activity_type:type_name -> cairn.v1.ActivityType
-	7,   // 56: cairn.v1.CustomBestEffort.metric:type_name -> cairn.v1.BestEffortMetric
-	8,   // 57: cairn.v1.CustomBestEffort.window_kind:type_name -> cairn.v1.BestEffortWindowKind
-	116, // 58: cairn.v1.CustomBestEffort.created_at:type_name -> google.protobuf.Timestamp
-	120, // 59: cairn.v1.ListActivitiesRequest.time_range:type_name -> cairn.v1.TimeRange
-	1,   // 60: cairn.v1.ListActivitiesRequest.types:type_name -> cairn.v1.ActivityType
-	2,   // 61: cairn.v1.ListActivitiesRequest.disciplines:type_name -> cairn.v1.Discipline
-	9,   // 62: cairn.v1.ListActivitiesRequest.sort:type_name -> cairn.v1.ActivitySort
-	121, // 63: cairn.v1.ListActivitiesRequest.page:type_name -> cairn.v1.PageRequest
-	1,   // 64: cairn.v1.ActivityFilter.types:type_name -> cairn.v1.ActivityType
-	120, // 65: cairn.v1.ActivityFilter.time_range:type_name -> cairn.v1.TimeRange
-	13,  // 66: cairn.v1.ActivityFilter.virtual:type_name -> cairn.v1.ActivityFilter.Flag
-	13,  // 67: cairn.v1.ActivityFilter.ebike:type_name -> cairn.v1.ActivityFilter.Flag
-	13,  // 68: cairn.v1.ActivityFilter.commute:type_name -> cairn.v1.ActivityFilter.Flag
-	13,  // 69: cairn.v1.ActivityFilter.race:type_name -> cairn.v1.ActivityFilter.Flag
-	122, // 70: cairn.v1.ActivityFacets.types:type_name -> cairn.v1.Facet
-	122, // 71: cairn.v1.ActivityFacets.disciplines:type_name -> cairn.v1.Facet
-	122, // 72: cairn.v1.ActivityFacets.years:type_name -> cairn.v1.Facet
-	27,  // 73: cairn.v1.SearchActivitiesRequest.filter:type_name -> cairn.v1.ActivityFilter
-	9,   // 74: cairn.v1.SearchActivitiesRequest.sort:type_name -> cairn.v1.ActivitySort
-	121, // 75: cairn.v1.SearchActivitiesRequest.page:type_name -> cairn.v1.PageRequest
-	14,  // 76: cairn.v1.SearchActivitiesResponse.activities:type_name -> cairn.v1.Activity
-	28,  // 77: cairn.v1.SearchActivitiesResponse.facets:type_name -> cairn.v1.ActivityFacets
-	123, // 78: cairn.v1.SearchActivitiesResponse.page:type_name -> cairn.v1.PageResponse
-	14,  // 79: cairn.v1.ListActivitiesResponse.activities:type_name -> cairn.v1.Activity
-	123, // 80: cairn.v1.ListActivitiesResponse.page:type_name -> cairn.v1.PageResponse
-	14,  // 81: cairn.v1.GetActivityResponse.activity:type_name -> cairn.v1.Activity
-	1,   // 82: cairn.v1.UpdateActivityRequest.type:type_name -> cairn.v1.ActivityType
-	2,   // 83: cairn.v1.UpdateActivityRequest.discipline:type_name -> cairn.v1.Discipline
-	3,   // 84: cairn.v1.UpdateActivityRequest.privacy:type_name -> cairn.v1.Privacy
-	14,  // 85: cairn.v1.UpdateActivityResponse.activity:type_name -> cairn.v1.Activity
-	10,  // 86: cairn.v1.StreamActivityEventsRequest.types:type_name -> cairn.v1.ActivityEventType
-	10,  // 87: cairn.v1.ActivityEvent.type:type_name -> cairn.v1.ActivityEventType
-	116, // 88: cairn.v1.ActivityEvent.ts:type_name -> google.protobuf.Timestamp
-	112, // 89: cairn.v1.ActivityEvent.i18n_params:type_name -> cairn.v1.ActivityEvent.I18nParamsEntry
-	16,  // 90: cairn.v1.ListActivitySourcesResponse.sources:type_name -> cairn.v1.ActivitySource
-	11,  // 91: cairn.v1.SourcePreview.status:type_name -> cairn.v1.SourcePreviewStatus
-	46,  // 92: cairn.v1.SourcePreview.source_diff:type_name -> cairn.v1.FieldChange
-	46,  // 93: cairn.v1.SourcePreview.merged_diff:type_name -> cairn.v1.FieldChange
-	116, // 94: cairn.v1.SourcePreview.created_at:type_name -> google.protobuf.Timestamp
-	116, // 95: cairn.v1.SourcePreview.expires_at:type_name -> google.protobuf.Timestamp
-	47,  // 96: cairn.v1.GetSourcePreviewResponse.preview:type_name -> cairn.v1.SourcePreview
-	14,  // 97: cairn.v1.CommitSourcePreviewResponse.activity:type_name -> cairn.v1.Activity
-	14,  // 98: cairn.v1.LinkSourceToActivityResponse.activity:type_name -> cairn.v1.Activity
-	14,  // 99: cairn.v1.DetachSourceResponse.new_activity:type_name -> cairn.v1.Activity
-	6,   // 100: cairn.v1.GetActivityStreamRequest.channels:type_name -> cairn.v1.StreamChannel
-	22,  // 101: cairn.v1.GetActivityStreamResponse.stream:type_name -> cairn.v1.ActivityStream
-	113, // 102: cairn.v1.PresignActivityUploadResponse.required_headers:type_name -> cairn.v1.PresignActivityUploadResponse.RequiredHeadersEntry
-	116, // 103: cairn.v1.PresignActivityUploadResponse.expires_at:type_name -> google.protobuf.Timestamp
-	1,   // 104: cairn.v1.UploadActivityRequest.type_hint:type_name -> cairn.v1.ActivityType
-	2,   // 105: cairn.v1.UploadActivityRequest.discipline_hint:type_name -> cairn.v1.Discipline
-	18,  // 106: cairn.v1.ListLapsResponse.laps:type_name -> cairn.v1.ActivityLap
-	67,  // 107: cairn.v1.ZoneSummary.zones:type_name -> cairn.v1.ZoneBand
-	68,  // 108: cairn.v1.GetActivityZonesResponse.hr:type_name -> cairn.v1.ZoneSummary
-	68,  // 109: cairn.v1.GetActivityZonesResponse.power:type_name -> cairn.v1.ZoneSummary
-	69,  // 110: cairn.v1.GetActivityZonesResponse.decoupling:type_name -> cairn.v1.Decoupling
-	72,  // 111: cairn.v1.ListActivitySegmentEffortsResponse.efforts:type_name -> cairn.v1.ActivitySegmentEffort
-	1,   // 112: cairn.v1.SimilarActivity.type:type_name -> cairn.v1.ActivityType
-	116, // 113: cairn.v1.SimilarActivity.start_time:type_name -> google.protobuf.Timestamp
-	75,  // 114: cairn.v1.ListSimilarActivitiesResponse.activities:type_name -> cairn.v1.SimilarActivity
-	114, // 115: cairn.v1.GetMergedStreamResponse.channels:type_name -> cairn.v1.GetMergedStreamResponse.ChannelsEntry
-	124, // 116: cairn.v1.ListKudosResponse.kudosers:type_name -> cairn.v1.UserCard
-	116, // 117: cairn.v1.Comment.created_at:type_name -> google.protobuf.Timestamp
-	124, // 118: cairn.v1.Comment.author:type_name -> cairn.v1.UserCard
-	83,  // 119: cairn.v1.ListCommentsResponse.comments:type_name -> cairn.v1.Comment
-	16,  // 120: cairn.v1.SourceInsight.source:type_name -> cairn.v1.ActivitySource
-	116, // 121: cairn.v1.SourceInsight.last_reimported_at:type_name -> google.protobuf.Timestamp
-	116, // 122: cairn.v1.FieldProvenance.synced_at:type_name -> google.protobuf.Timestamp
-	116, // 123: cairn.v1.GetActivityManageInfoResponse.merged_at:type_name -> google.protobuf.Timestamp
-	86,  // 124: cairn.v1.GetActivityManageInfoResponse.sources:type_name -> cairn.v1.SourceInsight
-	87,  // 125: cairn.v1.GetActivityManageInfoResponse.provenance:type_name -> cairn.v1.FieldProvenance
-	17,  // 126: cairn.v1.GetParsedSourceResponse.payload:type_name -> cairn.v1.ActivitySourcePayload
-	118, // 127: cairn.v1.Attachment.original:type_name -> cairn.v1.ContentUrl
-	118, // 128: cairn.v1.Attachment.medium:type_name -> cairn.v1.ContentUrl
-	118, // 129: cairn.v1.Attachment.thumb:type_name -> cairn.v1.ContentUrl
-	116, // 130: cairn.v1.Attachment.created_at:type_name -> google.protobuf.Timestamp
-	91,  // 131: cairn.v1.ListAttachmentsResponse.attachments:type_name -> cairn.v1.Attachment
-	118, // 132: cairn.v1.GetActivityMapImageResponse.image:type_name -> cairn.v1.ContentUrl
-	115, // 133: cairn.v1.GetExportOptionsResponse.available:type_name -> cairn.v1.GetExportOptionsResponse.AvailableEntry
-	12,  // 134: cairn.v1.ExportActivityRequest.format:type_name -> cairn.v1.ExportFormat
-	118, // 135: cairn.v1.ExportActivityResponse.file:type_name -> cairn.v1.ContentUrl
-	7,   // 136: cairn.v1.ListBestEffortsRequest.metrics:type_name -> cairn.v1.BestEffortMetric
-	23,  // 137: cairn.v1.ListBestEffortsResponse.efforts:type_name -> cairn.v1.BestEffort
-	1,   // 138: cairn.v1.ListRecordsRequest.activity_type:type_name -> cairn.v1.ActivityType
-	2,   // 139: cairn.v1.ListRecordsRequest.discipline:type_name -> cairn.v1.Discipline
-	120, // 140: cairn.v1.ListRecordsRequest.time_range:type_name -> cairn.v1.TimeRange
-	7,   // 141: cairn.v1.ListRecordsRequest.metrics:type_name -> cairn.v1.BestEffortMetric
-	24,  // 142: cairn.v1.ListRecordsResponse.records:type_name -> cairn.v1.UserRecord
-	1,   // 143: cairn.v1.CreateCustomBestEffortRequest.activity_type:type_name -> cairn.v1.ActivityType
-	7,   // 144: cairn.v1.CreateCustomBestEffortRequest.metric:type_name -> cairn.v1.BestEffortMetric
-	8,   // 145: cairn.v1.CreateCustomBestEffortRequest.window_kind:type_name -> cairn.v1.BestEffortWindowKind
-	25,  // 146: cairn.v1.CreateCustomBestEffortResponse.custom_best_effort:type_name -> cairn.v1.CustomBestEffort
-	25,  // 147: cairn.v1.ListCustomBestEffortsResponse.custom_best_efforts:type_name -> cairn.v1.CustomBestEffort
-	78,  // 148: cairn.v1.GetMergedStreamResponse.ChannelsEntry.value:type_name -> cairn.v1.MergedChannel
-	26,  // 149: cairn.v1.ActivityService.ListActivities:input_type -> cairn.v1.ListActivitiesRequest
-	29,  // 150: cairn.v1.ActivityService.SearchActivities:input_type -> cairn.v1.SearchActivitiesRequest
-	32,  // 151: cairn.v1.ActivityService.GetActivity:input_type -> cairn.v1.GetActivityRequest
-	34,  // 152: cairn.v1.ActivityService.UpdateActivity:input_type -> cairn.v1.UpdateActivityRequest
-	36,  // 153: cairn.v1.ActivityService.DeleteActivity:input_type -> cairn.v1.DeleteActivityRequest
-	38,  // 154: cairn.v1.ActivityService.StreamActivityEvents:input_type -> cairn.v1.StreamActivityEventsRequest
-	40,  // 155: cairn.v1.ActivityService.ListActivitySources:input_type -> cairn.v1.ListActivitySourcesRequest
-	42,  // 156: cairn.v1.ActivityService.ReimportSource:input_type -> cairn.v1.ReimportSourceRequest
-	44,  // 157: cairn.v1.ActivityService.PreviewSourceReimport:input_type -> cairn.v1.PreviewSourceReimportRequest
-	48,  // 158: cairn.v1.ActivityService.GetSourcePreview:input_type -> cairn.v1.GetSourcePreviewRequest
-	50,  // 159: cairn.v1.ActivityService.CommitSourcePreview:input_type -> cairn.v1.CommitSourcePreviewRequest
-	52,  // 160: cairn.v1.ActivityService.DiscardSourcePreview:input_type -> cairn.v1.DiscardSourcePreviewRequest
-	54,  // 161: cairn.v1.ActivityService.LinkSourceToActivity:input_type -> cairn.v1.LinkSourceToActivityRequest
-	56,  // 162: cairn.v1.ActivityService.DetachSource:input_type -> cairn.v1.DetachSourceRequest
-	58,  // 163: cairn.v1.ActivityService.GetActivityStream:input_type -> cairn.v1.GetActivityStreamRequest
-	60,  // 164: cairn.v1.ActivityService.PresignActivityUpload:input_type -> cairn.v1.PresignActivityUploadRequest
-	62,  // 165: cairn.v1.ActivityService.UploadActivity:input_type -> cairn.v1.UploadActivityRequest
-	64,  // 166: cairn.v1.ActivityService.ListLaps:input_type -> cairn.v1.ListLapsRequest
-	66,  // 167: cairn.v1.ActivityService.GetActivityZones:input_type -> cairn.v1.GetActivityZonesRequest
-	71,  // 168: cairn.v1.ActivityService.ListActivitySegmentEfforts:input_type -> cairn.v1.ListActivitySegmentEffortsRequest
-	74,  // 169: cairn.v1.ActivityService.ListSimilarActivities:input_type -> cairn.v1.ListSimilarActivitiesRequest
-	77,  // 170: cairn.v1.ActivityService.GetMergedStream:input_type -> cairn.v1.GetMergedStreamRequest
-	80,  // 171: cairn.v1.ActivityService.ListKudos:input_type -> cairn.v1.ListKudosRequest
-	82,  // 172: cairn.v1.ActivityService.ListComments:input_type -> cairn.v1.ListCommentsRequest
-	85,  // 173: cairn.v1.ActivityService.GetActivityManageInfo:input_type -> cairn.v1.GetActivityManageInfoRequest
-	89,  // 174: cairn.v1.ActivityService.GetParsedSource:input_type -> cairn.v1.GetParsedSourceRequest
-	92,  // 175: cairn.v1.ActivityService.ListAttachments:input_type -> cairn.v1.ListAttachmentsRequest
-	94,  // 176: cairn.v1.ActivityService.GetActivityMapImage:input_type -> cairn.v1.GetActivityMapImageRequest
-	96,  // 177: cairn.v1.ActivityService.GetExportOptions:input_type -> cairn.v1.GetExportOptionsRequest
-	98,  // 178: cairn.v1.ActivityService.ExportActivity:input_type -> cairn.v1.ExportActivityRequest
-	100, // 179: cairn.v1.ActivityService.ListBestEfforts:input_type -> cairn.v1.ListBestEffortsRequest
-	102, // 180: cairn.v1.ActivityService.ListRecords:input_type -> cairn.v1.ListRecordsRequest
-	104, // 181: cairn.v1.ActivityService.CreateCustomBestEffort:input_type -> cairn.v1.CreateCustomBestEffortRequest
-	106, // 182: cairn.v1.ActivityService.ListCustomBestEfforts:input_type -> cairn.v1.ListCustomBestEffortsRequest
-	108, // 183: cairn.v1.ActivityService.DeleteCustomBestEffort:input_type -> cairn.v1.DeleteCustomBestEffortRequest
-	31,  // 184: cairn.v1.ActivityService.ListActivities:output_type -> cairn.v1.ListActivitiesResponse
-	30,  // 185: cairn.v1.ActivityService.SearchActivities:output_type -> cairn.v1.SearchActivitiesResponse
-	33,  // 186: cairn.v1.ActivityService.GetActivity:output_type -> cairn.v1.GetActivityResponse
-	35,  // 187: cairn.v1.ActivityService.UpdateActivity:output_type -> cairn.v1.UpdateActivityResponse
-	37,  // 188: cairn.v1.ActivityService.DeleteActivity:output_type -> cairn.v1.DeleteActivityResponse
-	39,  // 189: cairn.v1.ActivityService.StreamActivityEvents:output_type -> cairn.v1.ActivityEvent
-	41,  // 190: cairn.v1.ActivityService.ListActivitySources:output_type -> cairn.v1.ListActivitySourcesResponse
-	43,  // 191: cairn.v1.ActivityService.ReimportSource:output_type -> cairn.v1.ReimportSourceResponse
-	45,  // 192: cairn.v1.ActivityService.PreviewSourceReimport:output_type -> cairn.v1.PreviewSourceReimportResponse
-	49,  // 193: cairn.v1.ActivityService.GetSourcePreview:output_type -> cairn.v1.GetSourcePreviewResponse
-	51,  // 194: cairn.v1.ActivityService.CommitSourcePreview:output_type -> cairn.v1.CommitSourcePreviewResponse
-	53,  // 195: cairn.v1.ActivityService.DiscardSourcePreview:output_type -> cairn.v1.DiscardSourcePreviewResponse
-	55,  // 196: cairn.v1.ActivityService.LinkSourceToActivity:output_type -> cairn.v1.LinkSourceToActivityResponse
-	57,  // 197: cairn.v1.ActivityService.DetachSource:output_type -> cairn.v1.DetachSourceResponse
-	59,  // 198: cairn.v1.ActivityService.GetActivityStream:output_type -> cairn.v1.GetActivityStreamResponse
-	61,  // 199: cairn.v1.ActivityService.PresignActivityUpload:output_type -> cairn.v1.PresignActivityUploadResponse
-	63,  // 200: cairn.v1.ActivityService.UploadActivity:output_type -> cairn.v1.UploadActivityResponse
-	65,  // 201: cairn.v1.ActivityService.ListLaps:output_type -> cairn.v1.ListLapsResponse
-	70,  // 202: cairn.v1.ActivityService.GetActivityZones:output_type -> cairn.v1.GetActivityZonesResponse
-	73,  // 203: cairn.v1.ActivityService.ListActivitySegmentEfforts:output_type -> cairn.v1.ListActivitySegmentEffortsResponse
-	76,  // 204: cairn.v1.ActivityService.ListSimilarActivities:output_type -> cairn.v1.ListSimilarActivitiesResponse
-	79,  // 205: cairn.v1.ActivityService.GetMergedStream:output_type -> cairn.v1.GetMergedStreamResponse
-	81,  // 206: cairn.v1.ActivityService.ListKudos:output_type -> cairn.v1.ListKudosResponse
-	84,  // 207: cairn.v1.ActivityService.ListComments:output_type -> cairn.v1.ListCommentsResponse
-	88,  // 208: cairn.v1.ActivityService.GetActivityManageInfo:output_type -> cairn.v1.GetActivityManageInfoResponse
-	90,  // 209: cairn.v1.ActivityService.GetParsedSource:output_type -> cairn.v1.GetParsedSourceResponse
-	93,  // 210: cairn.v1.ActivityService.ListAttachments:output_type -> cairn.v1.ListAttachmentsResponse
-	95,  // 211: cairn.v1.ActivityService.GetActivityMapImage:output_type -> cairn.v1.GetActivityMapImageResponse
-	97,  // 212: cairn.v1.ActivityService.GetExportOptions:output_type -> cairn.v1.GetExportOptionsResponse
-	99,  // 213: cairn.v1.ActivityService.ExportActivity:output_type -> cairn.v1.ExportActivityResponse
-	101, // 214: cairn.v1.ActivityService.ListBestEfforts:output_type -> cairn.v1.ListBestEffortsResponse
-	103, // 215: cairn.v1.ActivityService.ListRecords:output_type -> cairn.v1.ListRecordsResponse
-	105, // 216: cairn.v1.ActivityService.CreateCustomBestEffort:output_type -> cairn.v1.CreateCustomBestEffortResponse
-	107, // 217: cairn.v1.ActivityService.ListCustomBestEfforts:output_type -> cairn.v1.ListCustomBestEffortsResponse
-	109, // 218: cairn.v1.ActivityService.DeleteCustomBestEffort:output_type -> cairn.v1.DeleteCustomBestEffortResponse
-	184, // [184:219] is the sub-list for method output_type
-	149, // [149:184] is the sub-list for method input_type
-	149, // [149:149] is the sub-list for extension type_name
-	149, // [149:149] is the sub-list for extension extendee
-	0,   // [0:149] is the sub-list for field type_name
+	121, // 15: cairn.v1.Activity.map_image:type_name -> cairn.v1.ContentUrl
+	15,  // 16: cairn.v1.Activity.multisport:type_name -> cairn.v1.MultisportRef
+	18,  // 17: cairn.v1.ActivitySource.parsed:type_name -> cairn.v1.ActivitySourcePayload
+	4,   // 18: cairn.v1.ActivitySource.status:type_name -> cairn.v1.ActivitySourceStatus
+	5,   // 19: cairn.v1.ActivitySource.reimport_status:type_name -> cairn.v1.ReimportStatus
+	119, // 20: cairn.v1.ActivitySource.imported_at:type_name -> google.protobuf.Timestamp
+	119, // 21: cairn.v1.ActivitySource.last_reimported_at:type_name -> google.protobuf.Timestamp
+	119, // 22: cairn.v1.ActivitySource.updated_at:type_name -> google.protobuf.Timestamp
+	1,   // 23: cairn.v1.ActivitySourcePayload.type:type_name -> cairn.v1.ActivityType
+	2,   // 24: cairn.v1.ActivitySourcePayload.discipline:type_name -> cairn.v1.Discipline
+	119, // 25: cairn.v1.ActivitySourcePayload.start_time:type_name -> google.protobuf.Timestamp
+	119, // 26: cairn.v1.ActivitySourcePayload.end_time:type_name -> google.protobuf.Timestamp
+	120, // 27: cairn.v1.ActivitySourcePayload.elapsed_duration:type_name -> google.protobuf.Duration
+	120, // 28: cairn.v1.ActivitySourcePayload.moving_duration:type_name -> google.protobuf.Duration
+	16,  // 29: cairn.v1.ActivitySourcePayload.summary:type_name -> cairn.v1.ActivitySummary
+	19,  // 30: cairn.v1.ActivitySourcePayload.laps:type_name -> cairn.v1.ActivityLap
+	20,  // 31: cairn.v1.ActivitySourcePayload.stream_summary:type_name -> cairn.v1.StreamSummary
+	21,  // 32: cairn.v1.ActivitySourcePayload.provider_segment_efforts:type_name -> cairn.v1.ProviderSegmentEffort
+	22,  // 33: cairn.v1.ActivitySourcePayload.provider_best_efforts:type_name -> cairn.v1.ProviderBestEffort
+	114, // 34: cairn.v1.ActivitySourcePayload.extra:type_name -> cairn.v1.ActivitySourcePayload.ExtraEntry
+	119, // 35: cairn.v1.ActivityLap.start_time:type_name -> google.protobuf.Timestamp
+	120, // 36: cairn.v1.ActivityLap.elapsed_duration:type_name -> google.protobuf.Duration
+	120, // 37: cairn.v1.ActivityLap.moving_duration:type_name -> google.protobuf.Duration
+	6,   // 38: cairn.v1.StreamSummary.channels:type_name -> cairn.v1.StreamChannel
+	122, // 39: cairn.v1.StreamSummary.polyline:type_name -> cairn.v1.EncodedPolyline
+	119, // 40: cairn.v1.ProviderSegmentEffort.start_time:type_name -> google.protobuf.Timestamp
+	120, // 41: cairn.v1.ProviderSegmentEffort.elapsed:type_name -> google.protobuf.Duration
+	120, // 42: cairn.v1.ProviderBestEffort.elapsed:type_name -> google.protobuf.Duration
+	6,   // 43: cairn.v1.ActivityStream.channels:type_name -> cairn.v1.StreamChannel
+	1,   // 44: cairn.v1.BestEffort.activity_type:type_name -> cairn.v1.ActivityType
+	2,   // 45: cairn.v1.BestEffort.discipline:type_name -> cairn.v1.Discipline
+	7,   // 46: cairn.v1.BestEffort.metric:type_name -> cairn.v1.BestEffortMetric
+	8,   // 47: cairn.v1.BestEffort.window_kind:type_name -> cairn.v1.BestEffortWindowKind
+	120, // 48: cairn.v1.BestEffort.duration:type_name -> google.protobuf.Duration
+	119, // 49: cairn.v1.BestEffort.ts:type_name -> google.protobuf.Timestamp
+	1,   // 50: cairn.v1.UserRecord.activity_type:type_name -> cairn.v1.ActivityType
+	2,   // 51: cairn.v1.UserRecord.discipline:type_name -> cairn.v1.Discipline
+	7,   // 52: cairn.v1.UserRecord.metric:type_name -> cairn.v1.BestEffortMetric
+	8,   // 53: cairn.v1.UserRecord.window_kind:type_name -> cairn.v1.BestEffortWindowKind
+	119, // 54: cairn.v1.UserRecord.ts:type_name -> google.protobuf.Timestamp
+	119, // 55: cairn.v1.UserRecord.previous_ts:type_name -> google.protobuf.Timestamp
+	1,   // 56: cairn.v1.CustomBestEffort.activity_type:type_name -> cairn.v1.ActivityType
+	7,   // 57: cairn.v1.CustomBestEffort.metric:type_name -> cairn.v1.BestEffortMetric
+	8,   // 58: cairn.v1.CustomBestEffort.window_kind:type_name -> cairn.v1.BestEffortWindowKind
+	119, // 59: cairn.v1.CustomBestEffort.created_at:type_name -> google.protobuf.Timestamp
+	123, // 60: cairn.v1.ListActivitiesRequest.time_range:type_name -> cairn.v1.TimeRange
+	1,   // 61: cairn.v1.ListActivitiesRequest.types:type_name -> cairn.v1.ActivityType
+	2,   // 62: cairn.v1.ListActivitiesRequest.disciplines:type_name -> cairn.v1.Discipline
+	9,   // 63: cairn.v1.ListActivitiesRequest.sort:type_name -> cairn.v1.ActivitySort
+	124, // 64: cairn.v1.ListActivitiesRequest.page:type_name -> cairn.v1.PageRequest
+	1,   // 65: cairn.v1.ActivityFilter.types:type_name -> cairn.v1.ActivityType
+	123, // 66: cairn.v1.ActivityFilter.time_range:type_name -> cairn.v1.TimeRange
+	13,  // 67: cairn.v1.ActivityFilter.virtual:type_name -> cairn.v1.ActivityFilter.Flag
+	13,  // 68: cairn.v1.ActivityFilter.ebike:type_name -> cairn.v1.ActivityFilter.Flag
+	13,  // 69: cairn.v1.ActivityFilter.commute:type_name -> cairn.v1.ActivityFilter.Flag
+	13,  // 70: cairn.v1.ActivityFilter.race:type_name -> cairn.v1.ActivityFilter.Flag
+	125, // 71: cairn.v1.ActivityFacets.types:type_name -> cairn.v1.Facet
+	125, // 72: cairn.v1.ActivityFacets.disciplines:type_name -> cairn.v1.Facet
+	125, // 73: cairn.v1.ActivityFacets.years:type_name -> cairn.v1.Facet
+	28,  // 74: cairn.v1.SearchActivitiesRequest.filter:type_name -> cairn.v1.ActivityFilter
+	9,   // 75: cairn.v1.SearchActivitiesRequest.sort:type_name -> cairn.v1.ActivitySort
+	124, // 76: cairn.v1.SearchActivitiesRequest.page:type_name -> cairn.v1.PageRequest
+	14,  // 77: cairn.v1.SearchActivitiesResponse.activities:type_name -> cairn.v1.Activity
+	29,  // 78: cairn.v1.SearchActivitiesResponse.facets:type_name -> cairn.v1.ActivityFacets
+	126, // 79: cairn.v1.SearchActivitiesResponse.page:type_name -> cairn.v1.PageResponse
+	14,  // 80: cairn.v1.ListActivitiesResponse.activities:type_name -> cairn.v1.Activity
+	126, // 81: cairn.v1.ListActivitiesResponse.page:type_name -> cairn.v1.PageResponse
+	14,  // 82: cairn.v1.GetActivityResponse.activity:type_name -> cairn.v1.Activity
+	1,   // 83: cairn.v1.UpdateActivityRequest.type:type_name -> cairn.v1.ActivityType
+	2,   // 84: cairn.v1.UpdateActivityRequest.discipline:type_name -> cairn.v1.Discipline
+	3,   // 85: cairn.v1.UpdateActivityRequest.privacy:type_name -> cairn.v1.Privacy
+	14,  // 86: cairn.v1.UpdateActivityResponse.activity:type_name -> cairn.v1.Activity
+	10,  // 87: cairn.v1.StreamActivityEventsRequest.types:type_name -> cairn.v1.ActivityEventType
+	10,  // 88: cairn.v1.ActivityEvent.type:type_name -> cairn.v1.ActivityEventType
+	119, // 89: cairn.v1.ActivityEvent.ts:type_name -> google.protobuf.Timestamp
+	115, // 90: cairn.v1.ActivityEvent.i18n_params:type_name -> cairn.v1.ActivityEvent.I18nParamsEntry
+	17,  // 91: cairn.v1.ListActivitySourcesResponse.sources:type_name -> cairn.v1.ActivitySource
+	11,  // 92: cairn.v1.SourcePreview.status:type_name -> cairn.v1.SourcePreviewStatus
+	47,  // 93: cairn.v1.SourcePreview.source_diff:type_name -> cairn.v1.FieldChange
+	47,  // 94: cairn.v1.SourcePreview.merged_diff:type_name -> cairn.v1.FieldChange
+	119, // 95: cairn.v1.SourcePreview.created_at:type_name -> google.protobuf.Timestamp
+	119, // 96: cairn.v1.SourcePreview.expires_at:type_name -> google.protobuf.Timestamp
+	48,  // 97: cairn.v1.GetSourcePreviewResponse.preview:type_name -> cairn.v1.SourcePreview
+	14,  // 98: cairn.v1.CommitSourcePreviewResponse.activity:type_name -> cairn.v1.Activity
+	14,  // 99: cairn.v1.LinkSourceToActivityResponse.activity:type_name -> cairn.v1.Activity
+	14,  // 100: cairn.v1.DetachSourceResponse.new_activity:type_name -> cairn.v1.Activity
+	6,   // 101: cairn.v1.GetActivityStreamRequest.channels:type_name -> cairn.v1.StreamChannel
+	23,  // 102: cairn.v1.GetActivityStreamResponse.stream:type_name -> cairn.v1.ActivityStream
+	116, // 103: cairn.v1.PresignActivityUploadResponse.required_headers:type_name -> cairn.v1.PresignActivityUploadResponse.RequiredHeadersEntry
+	119, // 104: cairn.v1.PresignActivityUploadResponse.expires_at:type_name -> google.protobuf.Timestamp
+	1,   // 105: cairn.v1.UploadActivityRequest.type_hint:type_name -> cairn.v1.ActivityType
+	2,   // 106: cairn.v1.UploadActivityRequest.discipline_hint:type_name -> cairn.v1.Discipline
+	19,  // 107: cairn.v1.ListLapsResponse.laps:type_name -> cairn.v1.ActivityLap
+	68,  // 108: cairn.v1.ZoneSummary.zones:type_name -> cairn.v1.ZoneBand
+	69,  // 109: cairn.v1.GetActivityZonesResponse.hr:type_name -> cairn.v1.ZoneSummary
+	69,  // 110: cairn.v1.GetActivityZonesResponse.power:type_name -> cairn.v1.ZoneSummary
+	70,  // 111: cairn.v1.GetActivityZonesResponse.decoupling:type_name -> cairn.v1.Decoupling
+	73,  // 112: cairn.v1.ListActivitySegmentEffortsResponse.efforts:type_name -> cairn.v1.ActivitySegmentEffort
+	14,  // 113: cairn.v1.ListMultisportLegsResponse.legs:type_name -> cairn.v1.Activity
+	1,   // 114: cairn.v1.SimilarActivity.type:type_name -> cairn.v1.ActivityType
+	119, // 115: cairn.v1.SimilarActivity.start_time:type_name -> google.protobuf.Timestamp
+	78,  // 116: cairn.v1.ListSimilarActivitiesResponse.activities:type_name -> cairn.v1.SimilarActivity
+	117, // 117: cairn.v1.GetMergedStreamResponse.channels:type_name -> cairn.v1.GetMergedStreamResponse.ChannelsEntry
+	127, // 118: cairn.v1.ListKudosResponse.kudosers:type_name -> cairn.v1.UserCard
+	119, // 119: cairn.v1.Comment.created_at:type_name -> google.protobuf.Timestamp
+	127, // 120: cairn.v1.Comment.author:type_name -> cairn.v1.UserCard
+	86,  // 121: cairn.v1.ListCommentsResponse.comments:type_name -> cairn.v1.Comment
+	17,  // 122: cairn.v1.SourceInsight.source:type_name -> cairn.v1.ActivitySource
+	119, // 123: cairn.v1.SourceInsight.last_reimported_at:type_name -> google.protobuf.Timestamp
+	119, // 124: cairn.v1.FieldProvenance.synced_at:type_name -> google.protobuf.Timestamp
+	119, // 125: cairn.v1.GetActivityManageInfoResponse.merged_at:type_name -> google.protobuf.Timestamp
+	89,  // 126: cairn.v1.GetActivityManageInfoResponse.sources:type_name -> cairn.v1.SourceInsight
+	90,  // 127: cairn.v1.GetActivityManageInfoResponse.provenance:type_name -> cairn.v1.FieldProvenance
+	18,  // 128: cairn.v1.GetParsedSourceResponse.payload:type_name -> cairn.v1.ActivitySourcePayload
+	121, // 129: cairn.v1.Attachment.original:type_name -> cairn.v1.ContentUrl
+	121, // 130: cairn.v1.Attachment.medium:type_name -> cairn.v1.ContentUrl
+	121, // 131: cairn.v1.Attachment.thumb:type_name -> cairn.v1.ContentUrl
+	119, // 132: cairn.v1.Attachment.created_at:type_name -> google.protobuf.Timestamp
+	94,  // 133: cairn.v1.ListAttachmentsResponse.attachments:type_name -> cairn.v1.Attachment
+	121, // 134: cairn.v1.GetActivityMapImageResponse.image:type_name -> cairn.v1.ContentUrl
+	118, // 135: cairn.v1.GetExportOptionsResponse.available:type_name -> cairn.v1.GetExportOptionsResponse.AvailableEntry
+	12,  // 136: cairn.v1.ExportActivityRequest.format:type_name -> cairn.v1.ExportFormat
+	121, // 137: cairn.v1.ExportActivityResponse.file:type_name -> cairn.v1.ContentUrl
+	7,   // 138: cairn.v1.ListBestEffortsRequest.metrics:type_name -> cairn.v1.BestEffortMetric
+	24,  // 139: cairn.v1.ListBestEffortsResponse.efforts:type_name -> cairn.v1.BestEffort
+	1,   // 140: cairn.v1.ListRecordsRequest.activity_type:type_name -> cairn.v1.ActivityType
+	2,   // 141: cairn.v1.ListRecordsRequest.discipline:type_name -> cairn.v1.Discipline
+	123, // 142: cairn.v1.ListRecordsRequest.time_range:type_name -> cairn.v1.TimeRange
+	7,   // 143: cairn.v1.ListRecordsRequest.metrics:type_name -> cairn.v1.BestEffortMetric
+	25,  // 144: cairn.v1.ListRecordsResponse.records:type_name -> cairn.v1.UserRecord
+	1,   // 145: cairn.v1.CreateCustomBestEffortRequest.activity_type:type_name -> cairn.v1.ActivityType
+	7,   // 146: cairn.v1.CreateCustomBestEffortRequest.metric:type_name -> cairn.v1.BestEffortMetric
+	8,   // 147: cairn.v1.CreateCustomBestEffortRequest.window_kind:type_name -> cairn.v1.BestEffortWindowKind
+	26,  // 148: cairn.v1.CreateCustomBestEffortResponse.custom_best_effort:type_name -> cairn.v1.CustomBestEffort
+	26,  // 149: cairn.v1.ListCustomBestEffortsResponse.custom_best_efforts:type_name -> cairn.v1.CustomBestEffort
+	81,  // 150: cairn.v1.GetMergedStreamResponse.ChannelsEntry.value:type_name -> cairn.v1.MergedChannel
+	27,  // 151: cairn.v1.ActivityService.ListActivities:input_type -> cairn.v1.ListActivitiesRequest
+	30,  // 152: cairn.v1.ActivityService.SearchActivities:input_type -> cairn.v1.SearchActivitiesRequest
+	33,  // 153: cairn.v1.ActivityService.GetActivity:input_type -> cairn.v1.GetActivityRequest
+	35,  // 154: cairn.v1.ActivityService.UpdateActivity:input_type -> cairn.v1.UpdateActivityRequest
+	37,  // 155: cairn.v1.ActivityService.DeleteActivity:input_type -> cairn.v1.DeleteActivityRequest
+	39,  // 156: cairn.v1.ActivityService.StreamActivityEvents:input_type -> cairn.v1.StreamActivityEventsRequest
+	41,  // 157: cairn.v1.ActivityService.ListActivitySources:input_type -> cairn.v1.ListActivitySourcesRequest
+	43,  // 158: cairn.v1.ActivityService.ReimportSource:input_type -> cairn.v1.ReimportSourceRequest
+	45,  // 159: cairn.v1.ActivityService.PreviewSourceReimport:input_type -> cairn.v1.PreviewSourceReimportRequest
+	49,  // 160: cairn.v1.ActivityService.GetSourcePreview:input_type -> cairn.v1.GetSourcePreviewRequest
+	51,  // 161: cairn.v1.ActivityService.CommitSourcePreview:input_type -> cairn.v1.CommitSourcePreviewRequest
+	53,  // 162: cairn.v1.ActivityService.DiscardSourcePreview:input_type -> cairn.v1.DiscardSourcePreviewRequest
+	55,  // 163: cairn.v1.ActivityService.LinkSourceToActivity:input_type -> cairn.v1.LinkSourceToActivityRequest
+	57,  // 164: cairn.v1.ActivityService.DetachSource:input_type -> cairn.v1.DetachSourceRequest
+	59,  // 165: cairn.v1.ActivityService.GetActivityStream:input_type -> cairn.v1.GetActivityStreamRequest
+	61,  // 166: cairn.v1.ActivityService.PresignActivityUpload:input_type -> cairn.v1.PresignActivityUploadRequest
+	63,  // 167: cairn.v1.ActivityService.UploadActivity:input_type -> cairn.v1.UploadActivityRequest
+	65,  // 168: cairn.v1.ActivityService.ListLaps:input_type -> cairn.v1.ListLapsRequest
+	67,  // 169: cairn.v1.ActivityService.GetActivityZones:input_type -> cairn.v1.GetActivityZonesRequest
+	72,  // 170: cairn.v1.ActivityService.ListActivitySegmentEfforts:input_type -> cairn.v1.ListActivitySegmentEffortsRequest
+	77,  // 171: cairn.v1.ActivityService.ListSimilarActivities:input_type -> cairn.v1.ListSimilarActivitiesRequest
+	75,  // 172: cairn.v1.ActivityService.ListMultisportLegs:input_type -> cairn.v1.ListMultisportLegsRequest
+	80,  // 173: cairn.v1.ActivityService.GetMergedStream:input_type -> cairn.v1.GetMergedStreamRequest
+	83,  // 174: cairn.v1.ActivityService.ListKudos:input_type -> cairn.v1.ListKudosRequest
+	85,  // 175: cairn.v1.ActivityService.ListComments:input_type -> cairn.v1.ListCommentsRequest
+	88,  // 176: cairn.v1.ActivityService.GetActivityManageInfo:input_type -> cairn.v1.GetActivityManageInfoRequest
+	92,  // 177: cairn.v1.ActivityService.GetParsedSource:input_type -> cairn.v1.GetParsedSourceRequest
+	95,  // 178: cairn.v1.ActivityService.ListAttachments:input_type -> cairn.v1.ListAttachmentsRequest
+	97,  // 179: cairn.v1.ActivityService.GetActivityMapImage:input_type -> cairn.v1.GetActivityMapImageRequest
+	99,  // 180: cairn.v1.ActivityService.GetExportOptions:input_type -> cairn.v1.GetExportOptionsRequest
+	101, // 181: cairn.v1.ActivityService.ExportActivity:input_type -> cairn.v1.ExportActivityRequest
+	103, // 182: cairn.v1.ActivityService.ListBestEfforts:input_type -> cairn.v1.ListBestEffortsRequest
+	105, // 183: cairn.v1.ActivityService.ListRecords:input_type -> cairn.v1.ListRecordsRequest
+	107, // 184: cairn.v1.ActivityService.CreateCustomBestEffort:input_type -> cairn.v1.CreateCustomBestEffortRequest
+	109, // 185: cairn.v1.ActivityService.ListCustomBestEfforts:input_type -> cairn.v1.ListCustomBestEffortsRequest
+	111, // 186: cairn.v1.ActivityService.DeleteCustomBestEffort:input_type -> cairn.v1.DeleteCustomBestEffortRequest
+	32,  // 187: cairn.v1.ActivityService.ListActivities:output_type -> cairn.v1.ListActivitiesResponse
+	31,  // 188: cairn.v1.ActivityService.SearchActivities:output_type -> cairn.v1.SearchActivitiesResponse
+	34,  // 189: cairn.v1.ActivityService.GetActivity:output_type -> cairn.v1.GetActivityResponse
+	36,  // 190: cairn.v1.ActivityService.UpdateActivity:output_type -> cairn.v1.UpdateActivityResponse
+	38,  // 191: cairn.v1.ActivityService.DeleteActivity:output_type -> cairn.v1.DeleteActivityResponse
+	40,  // 192: cairn.v1.ActivityService.StreamActivityEvents:output_type -> cairn.v1.ActivityEvent
+	42,  // 193: cairn.v1.ActivityService.ListActivitySources:output_type -> cairn.v1.ListActivitySourcesResponse
+	44,  // 194: cairn.v1.ActivityService.ReimportSource:output_type -> cairn.v1.ReimportSourceResponse
+	46,  // 195: cairn.v1.ActivityService.PreviewSourceReimport:output_type -> cairn.v1.PreviewSourceReimportResponse
+	50,  // 196: cairn.v1.ActivityService.GetSourcePreview:output_type -> cairn.v1.GetSourcePreviewResponse
+	52,  // 197: cairn.v1.ActivityService.CommitSourcePreview:output_type -> cairn.v1.CommitSourcePreviewResponse
+	54,  // 198: cairn.v1.ActivityService.DiscardSourcePreview:output_type -> cairn.v1.DiscardSourcePreviewResponse
+	56,  // 199: cairn.v1.ActivityService.LinkSourceToActivity:output_type -> cairn.v1.LinkSourceToActivityResponse
+	58,  // 200: cairn.v1.ActivityService.DetachSource:output_type -> cairn.v1.DetachSourceResponse
+	60,  // 201: cairn.v1.ActivityService.GetActivityStream:output_type -> cairn.v1.GetActivityStreamResponse
+	62,  // 202: cairn.v1.ActivityService.PresignActivityUpload:output_type -> cairn.v1.PresignActivityUploadResponse
+	64,  // 203: cairn.v1.ActivityService.UploadActivity:output_type -> cairn.v1.UploadActivityResponse
+	66,  // 204: cairn.v1.ActivityService.ListLaps:output_type -> cairn.v1.ListLapsResponse
+	71,  // 205: cairn.v1.ActivityService.GetActivityZones:output_type -> cairn.v1.GetActivityZonesResponse
+	74,  // 206: cairn.v1.ActivityService.ListActivitySegmentEfforts:output_type -> cairn.v1.ListActivitySegmentEffortsResponse
+	79,  // 207: cairn.v1.ActivityService.ListSimilarActivities:output_type -> cairn.v1.ListSimilarActivitiesResponse
+	76,  // 208: cairn.v1.ActivityService.ListMultisportLegs:output_type -> cairn.v1.ListMultisportLegsResponse
+	82,  // 209: cairn.v1.ActivityService.GetMergedStream:output_type -> cairn.v1.GetMergedStreamResponse
+	84,  // 210: cairn.v1.ActivityService.ListKudos:output_type -> cairn.v1.ListKudosResponse
+	87,  // 211: cairn.v1.ActivityService.ListComments:output_type -> cairn.v1.ListCommentsResponse
+	91,  // 212: cairn.v1.ActivityService.GetActivityManageInfo:output_type -> cairn.v1.GetActivityManageInfoResponse
+	93,  // 213: cairn.v1.ActivityService.GetParsedSource:output_type -> cairn.v1.GetParsedSourceResponse
+	96,  // 214: cairn.v1.ActivityService.ListAttachments:output_type -> cairn.v1.ListAttachmentsResponse
+	98,  // 215: cairn.v1.ActivityService.GetActivityMapImage:output_type -> cairn.v1.GetActivityMapImageResponse
+	100, // 216: cairn.v1.ActivityService.GetExportOptions:output_type -> cairn.v1.GetExportOptionsResponse
+	102, // 217: cairn.v1.ActivityService.ExportActivity:output_type -> cairn.v1.ExportActivityResponse
+	104, // 218: cairn.v1.ActivityService.ListBestEfforts:output_type -> cairn.v1.ListBestEffortsResponse
+	106, // 219: cairn.v1.ActivityService.ListRecords:output_type -> cairn.v1.ListRecordsResponse
+	108, // 220: cairn.v1.ActivityService.CreateCustomBestEffort:output_type -> cairn.v1.CreateCustomBestEffortResponse
+	110, // 221: cairn.v1.ActivityService.ListCustomBestEfforts:output_type -> cairn.v1.ListCustomBestEffortsResponse
+	112, // 222: cairn.v1.ActivityService.DeleteCustomBestEffort:output_type -> cairn.v1.DeleteCustomBestEffortResponse
+	187, // [187:223] is the sub-list for method output_type
+	151, // [151:187] is the sub-list for method input_type
+	151, // [151:151] is the sub-list for extension type_name
+	151, // [151:151] is the sub-list for extension extendee
+	0,   // [0:151] is the sub-list for field type_name
 }
 
 func init() { file_cairn_v1_activity_proto_init() }
@@ -9574,28 +9809,28 @@ func file_cairn_v1_activity_proto_init() {
 	}
 	file_cairn_v1_common_proto_init()
 	file_cairn_v1_activity_proto_msgTypes[0].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[1].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[4].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[7].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[9].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[2].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[5].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[8].OneofWrappers = []any{}
 	file_cairn_v1_activity_proto_msgTypes[10].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[13].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[20].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[25].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[43].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[48].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[56].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[58].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[61].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[72].OneofWrappers = []any{}
-	file_cairn_v1_activity_proto_msgTypes[88].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[11].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[14].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[21].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[26].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[44].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[49].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[57].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[59].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[64].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[75].OneofWrappers = []any{}
+	file_cairn_v1_activity_proto_msgTypes[91].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_cairn_v1_activity_proto_rawDesc), len(file_cairn_v1_activity_proto_rawDesc)),
 			NumEnums:      14,
-			NumMessages:   102,
+			NumMessages:   105,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -6,6 +6,7 @@ package protoconv
 
 import (
 	"math"
+	"strings"
 	"time"
 
 	cairnv1 "github.com/opencairn-org/cairn-core/gen/proto/cairn/v1"
@@ -13,27 +14,19 @@ import (
 	"github.com/opencairn-org/cairn-core/internal/domain"
 )
 
-// ActivityTypeFromProto maps the wire enum to the domain value.
+// ActivityTypeFromProto maps the wire enum to the domain value. The domain
+// value is the enum name without its prefix, lower-cased ("ride",
+// "snowboard", "transition"); unspecified and unknown values are a generic
+// workout.
 func ActivityTypeFromProto(t cairnv1.ActivityType) domain.ActivityType {
-	switch t {
-	case cairnv1.ActivityType_ACTIVITY_TYPE_RIDE:
-		return domain.ActivityTypeRide
-	case cairnv1.ActivityType_ACTIVITY_TYPE_RUN:
-		return domain.ActivityTypeRun
-	case cairnv1.ActivityType_ACTIVITY_TYPE_SWIM:
-		return domain.ActivityTypeSwim
-	case cairnv1.ActivityType_ACTIVITY_TYPE_HIKE:
-		return domain.ActivityTypeHike
-	case cairnv1.ActivityType_ACTIVITY_TYPE_WALK:
-		return domain.ActivityTypeWalk
-	case cairnv1.ActivityType_ACTIVITY_TYPE_ROW:
-		return domain.ActivityTypeRow
-	case cairnv1.ActivityType_ACTIVITY_TYPE_SKI:
-		return domain.ActivityTypeSki
-	case cairnv1.ActivityType_ACTIVITY_TYPE_WORKOUT:
+	name, ok := cairnv1.ActivityType_name[int32(t)]
+	if !ok || t == cairnv1.ActivityType_ACTIVITY_TYPE_UNSPECIFIED {
 		return domain.ActivityTypeWorkout
 	}
-	return domain.ActivityTypeWorkout // unspecified → generic workout
+	if at := domain.ActivityType(strings.ToLower(strings.TrimPrefix(name, "ACTIVITY_TYPE_"))); at.Valid() {
+		return at
+	}
+	return domain.ActivityTypeWorkout
 }
 
 // DisciplineFromProto maps the wire enum to the domain value.
@@ -95,6 +88,11 @@ func ActivitySourcePayloadFromProto(p *cairnv1.ActivitySourcePayload) domain.Act
 		GearExternalID:  p.GetGearExternalId(),
 		GearName:        p.GetGearName(),
 		GearUnknown:     p.GetGearUnknown(),
+	}
+	if ref := (&domain.MultisportRef{
+		Group: p.GetMultisportGroup(), LegIndex: int(p.GetMultisportLegIndex()), LegCount: int(p.GetMultisportLegCount()),
+	}); ref.Valid() {
+		out.Multisport = ref
 	}
 	if ts := p.GetStartTime(); ts != nil {
 		out.StartTime = ts.AsTime()

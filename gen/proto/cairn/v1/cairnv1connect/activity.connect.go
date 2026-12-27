@@ -100,6 +100,9 @@ const (
 	// ActivityServiceListSimilarActivitiesProcedure is the procedure name of the ActivityService's
 	// ListSimilarActivities RPC.
 	ActivityServiceListSimilarActivitiesProcedure = "/cairn.v1.ActivityService/ListSimilarActivities"
+	// ActivityServiceListMultisportLegsProcedure is the procedure name of the ActivityService's
+	// ListMultisportLegs RPC.
+	ActivityServiceListMultisportLegsProcedure = "/cairn.v1.ActivityService/ListMultisportLegs"
 	// ActivityServiceGetMergedStreamProcedure is the procedure name of the ActivityService's
 	// GetMergedStream RPC.
 	ActivityServiceGetMergedStreamProcedure = "/cairn.v1.ActivityService/GetMergedStream"
@@ -297,6 +300,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyNoSideEffects,
 		}
 	})
+	activityServiceListMultisportLegsSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v1.File_cairn_v1_activity_proto.Services().ByName("ActivityService").Methods().ByName("ListMultisportLegs"),
+			Procedure:        ActivityServiceListMultisportLegsProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
 	activityServiceGetMergedStreamSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType:       connect.StreamTypeUnary,
@@ -473,9 +484,10 @@ type ActivityServiceClient interface {
 	// upload keeps large bodies off the Core entirely.
 	// Scope: activities:write.
 	PresignActivityUpload(context.Context, *v1.PresignActivityUploadRequest) (*v1.PresignActivityUploadResponse, error)
-	// Step 2 of a manual file upload (FIT/GPX/TCX). Returns a job id; the
-	// generic-fit-parser worker processes the upload, dedup happens
-	// afterwards. UI surfaces progress via StreamActivityEvents.
+	// Step 2 of a manual file upload (FIT/GPX/TCX). The file is parsed and
+	// ingested before the call returns. Laps, pauses and the sport come from
+	// the file; a FIT file with several sessions or a TCX file with several
+	// activities becomes one activity per leg, linked as a multisport event.
 	// Scope: activities:write.
 	UploadActivity(context.Context, *v1.UploadActivityRequest) (*v1.UploadActivityResponse, error)
 	// Provider-reported laps (splits) of the source that carries the most.
@@ -493,6 +505,11 @@ type ActivityServiceClient interface {
 	// metrics a progression view needs, the reference activity included.
 	// Scope: activities:read.
 	ListSimilarActivities(context.Context, *v1.ListSimilarActivitiesRequest) (*v1.ListSimilarActivitiesResponse, error)
+	// The legs of the multisport event the activity belongs to, in order,
+	// the activity itself and transitions included. Empty when the activity
+	// is not part of one. Owner only.
+	// Scope: activities:read.
+	ListMultisportLegs(context.Context, *v1.ListMultisportLegsRequest) (*v1.ListMultisportLegsResponse, error)
 	// The per-channel merged, aligned, resampled stream: best source per
 	// channel across the activity's sources on a common 5 s grid.
 	// Scope: activities:read.
@@ -644,9 +661,10 @@ type ActivityServiceHandler interface {
 	// upload keeps large bodies off the Core entirely.
 	// Scope: activities:write.
 	PresignActivityUpload(context.Context, *v1.PresignActivityUploadRequest) (*v1.PresignActivityUploadResponse, error)
-	// Step 2 of a manual file upload (FIT/GPX/TCX). Returns a job id; the
-	// generic-fit-parser worker processes the upload, dedup happens
-	// afterwards. UI surfaces progress via StreamActivityEvents.
+	// Step 2 of a manual file upload (FIT/GPX/TCX). The file is parsed and
+	// ingested before the call returns. Laps, pauses and the sport come from
+	// the file; a FIT file with several sessions or a TCX file with several
+	// activities becomes one activity per leg, linked as a multisport event.
 	// Scope: activities:write.
 	UploadActivity(context.Context, *v1.UploadActivityRequest) (*v1.UploadActivityResponse, error)
 	// Provider-reported laps (splits) of the source that carries the most.
@@ -664,6 +682,11 @@ type ActivityServiceHandler interface {
 	// metrics a progression view needs, the reference activity included.
 	// Scope: activities:read.
 	ListSimilarActivities(context.Context, *v1.ListSimilarActivitiesRequest) (*v1.ListSimilarActivitiesResponse, error)
+	// The legs of the multisport event the activity belongs to, in order,
+	// the activity itself and transitions included. Empty when the activity
+	// is not part of one. Owner only.
+	// Scope: activities:read.
+	ListMultisportLegs(context.Context, *v1.ListMultisportLegsRequest) (*v1.ListMultisportLegsResponse, error)
 	// The per-channel merged, aligned, resampled stream: best source per
 	// channel across the activity's sources on a common 5 s grid.
 	// Scope: activities:read.
@@ -747,6 +770,7 @@ func RegisterActivityServiceHandler(server *connect.Server, svc ActivityServiceH
 		connect.Method{Spec: activityServiceGetActivityZonesSpec(), Handler: adapter.getActivityZones},
 		connect.Method{Spec: activityServiceListActivitySegmentEffortsSpec(), Handler: adapter.listActivitySegmentEfforts},
 		connect.Method{Spec: activityServiceListSimilarActivitiesSpec(), Handler: adapter.listSimilarActivities},
+		connect.Method{Spec: activityServiceListMultisportLegsSpec(), Handler: adapter.listMultisportLegs},
 		connect.Method{Spec: activityServiceGetMergedStreamSpec(), Handler: adapter.getMergedStream},
 		connect.Method{Spec: activityServiceListKudosSpec(), Handler: adapter.listKudos},
 		connect.Method{Spec: activityServiceListCommentsSpec(), Handler: adapter.listComments},
@@ -865,6 +889,10 @@ func (UnimplementedActivityServiceHandler) ListActivitySegmentEfforts(context.Co
 
 func (UnimplementedActivityServiceHandler) ListSimilarActivities(context.Context, *v1.ListSimilarActivitiesRequest) (*v1.ListSimilarActivitiesResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "cairn.v1.ActivityService.ListSimilarActivities is not implemented")
+}
+
+func (UnimplementedActivityServiceHandler) ListMultisportLegs(context.Context, *v1.ListMultisportLegsRequest) (*v1.ListMultisportLegsResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "cairn.v1.ActivityService.ListMultisportLegs is not implemented")
 }
 
 func (UnimplementedActivityServiceHandler) GetMergedStream(context.Context, *v1.GetMergedStreamRequest) (*v1.GetMergedStreamResponse, error) {
@@ -1090,6 +1118,14 @@ func (c *activityServiceClient) ListActivitySegmentEfforts(ctx context.Context, 
 func (c *activityServiceClient) ListSimilarActivities(ctx context.Context, req *v1.ListSimilarActivitiesRequest) (*v1.ListSimilarActivitiesResponse, error) {
 	var res v1.ListSimilarActivitiesResponse
 	if err := c.client.CallUnary(ctx, activityServiceListSimilarActivitiesSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *activityServiceClient) ListMultisportLegs(ctx context.Context, req *v1.ListMultisportLegsRequest) (*v1.ListMultisportLegsResponse, error) {
+	var res v1.ListMultisportLegsResponse
+	if err := c.client.CallUnary(ctx, activityServiceListMultisportLegsSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1451,6 +1487,18 @@ func (h activityServiceHandler) listSimilarActivities(ctx context.Context, _ con
 		return err
 	}
 	res, err := h.svc.ListSimilarActivities(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h activityServiceHandler) listMultisportLegs(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ListMultisportLegsRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ListMultisportLegs(ctx, &req)
 	if err != nil {
 		return err
 	}

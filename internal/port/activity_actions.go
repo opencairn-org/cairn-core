@@ -68,14 +68,28 @@ type UploadInput struct {
 	// RawBlobKey names the object the bytes already live under (presigned
 	// upload); empty means the ingester archives Raw itself.
 	RawBlobKey string
+	// QuotaRemaining is how many more activities the user may hold; nil means
+	// unlimited. A multisport file needs one per leg (transitions are free)
+	// and is refused whole when they do not fit.
+	QuotaRemaining *int
 }
 
-// UploadResult reports what the ingest did with the file.
+// UploadResult reports what the ingest did with the file. For a multisport
+// file the top-level fields describe the first leg and Legs lists every leg
+// in order; a single-sport file has one entry in Legs.
 type UploadResult struct {
 	ActivityID domain.ActivityID
 	SourceID   domain.SourceID
 	// Action is the ingest action name ("imported_new", "reimported_existing", …).
 	Action string
+	Legs   []UploadLeg
+}
+
+// UploadLeg is one activity an uploaded file produced.
+type UploadLeg struct {
+	ActivityID domain.ActivityID
+	SourceID   domain.SourceID
+	Action     string
 }
 
 // UploadIngester parses an uploaded file and runs it through the ingest
