@@ -82,9 +82,16 @@ func fitSingleLeg(act *fit.ActivityFile, records []*fit.RecordMsg, sessions []*f
 	for _, rec := range records {
 		b.add(fitRecordSample(rec))
 	}
-	if len(b.pts) > 0 {
+	switch {
+	case len(b.pts) > 0:
 		b.laps = fitLaps(act.Laps, time.Time{}, farFuture)
 		b.moving = fitMoving(act.Events, session, b.pts[0].Time, b.pts[len(b.pts)-1].Time)
+	case session != nil:
+		// No records (recorded without a position, such as indoors): the
+		// session's own start and duration make a summary-only activity.
+		b.start, b.end = session.StartTime, fitSessionEnd(session, nil)
+		b.laps = fitLaps(act.Laps, time.Time{}, farFuture)
+		b.moving = fitMoving(act.Events, session, b.start, b.end)
 	}
 	return b.finish()
 }

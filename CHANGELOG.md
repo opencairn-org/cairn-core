@@ -23,6 +23,9 @@ Runs one migration (78, adds three nullable columns and one index to
   never merged with an activity of another provider.
 - Uploaded FIT and TCX files keep their laps. Before, laps showed only for
   activities imported by a provider worker.
+- An uploaded FIT file without samples (recorded without a position, such as
+  an indoor workout) becomes an activity from its session: start, duration,
+  pauses and laps. Before, such a file was refused.
 - API: `Activity.multisport` (group, leg number, leg count),
   `ActivityService.ListMultisportLegs`, `UploadActivityResponse.activity_ids`
   (every activity the file produced; `activity_id` stays the first),

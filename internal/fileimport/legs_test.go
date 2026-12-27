@@ -146,6 +146,36 @@ func TestParseFITLapsPausesAndZone(t *testing.T) {
 	}
 }
 
+// A session without records (recorded without a position) is still an
+// activity: its start, duration, pauses and laps, and no stream.
+func TestParseFITSessionWithoutRecords(t *testing.T) {
+	b := newFIT(t)
+	b.timer(0, fit.EventTypeStart)
+	b.timer(40, fit.EventTypeStopAll)
+	b.timer(60, fit.EventTypeStart)
+	b.timer(100, fit.EventTypeStopAll)
+	b.lap(0, 100, 80)
+	b.session(0, 100, fit.SportTraining, fit.SubSportGeneric)
+	legs, err := Parse("indoor.fit", b.finish(100, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(legs) != 1 || legs[0].Stream != nil {
+		t.Fatalf("%d legs, stream %v", len(legs), legs[0].Stream)
+	}
+	p := legs[0].Payload
+	if p.GetType() != cairnv1.ActivityType_ACTIVITY_TYPE_WORKOUT || !p.GetStartTime().AsTime().Equal(t0) ||
+		p.GetElapsedDuration().AsDuration() != 100*time.Second || p.GetMovingDuration().AsDuration() != 80*time.Second ||
+		len(p.GetLaps()) != 1 {
+		t.Errorf("payload: %v", p)
+	}
+	// Without a session there is nothing to go by.
+	empty := newFIT(t)
+	if _, err := Parse("empty.fit", empty.finish(10, 0)); err == nil {
+		t.Error("a file without records and sessions parsed")
+	}
+}
+
 func TestParseFITMultisport(t *testing.T) {
 	b := newFIT(t)
 	// swim 0-100, transition 100-130 (no records), ride 130-300 with a lap
