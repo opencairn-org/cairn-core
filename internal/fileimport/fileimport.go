@@ -3,14 +3,12 @@
 package fileimport
 
 import (
-	"bytes"
 	"encoding/xml"
 	"fmt"
 	"math"
 	"strings"
 	"time"
 
-	"github.com/tormoder/fit"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -40,8 +38,19 @@ func ContentType(ext string) string {
 	}
 }
 
+// Leg is one activity decoded from a file. A single-sport file has one; a
+// multisport file (a FIT file with several sessions, a TCX file with several
+// activities) has one per sport leg, transitions included, in time order.
+// The payloads of a multi-leg file carry multisport_leg_index and
+// multisport_leg_count; the caller sets multisport_group.
+type Leg struct {
+	Payload *cairnv1.ActivitySourcePayload
+	// Stream is nil for a leg without samples.
+	Stream *cairnv1.ActivityStream
+}
+
 // Parse decodes a GPX, TCX or FIT file, dispatching on extension / content sniffing.
-func Parse(filename string, raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream, error) {
+func Parse(filename string, raw []byte) ([]Leg, error) {
 	name := strings.ToLower(filename)
 	head := strings.ToLower(string(raw[:min(512, len(raw))]))
 	switch {
@@ -52,7 +61,19 @@ func Parse(filename string, raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv
 	case strings.HasSuffix(name, ".fit") || (len(raw) > 12 && string(raw[8:12]) == ".FIT"):
 		return parseFIT(raw)
 	}
-	return nil, nil, fmt.Errorf("unrecognised file type %q (supported: .gpx, .tcx, .fit)", filename)
+	return nil, fmt.Errorf("unrecognised file type %q (supported: .gpx, .tcx, .fit)", filename)
+}
+
+// numberLegs marks the legs of a multi-leg file with their position.
+func numberLegs(legs []Leg) []Leg {
+	if len(legs) < 2 {
+		return legs
+	}
+	for i, l := range legs {
+		l.Payload.MultisportLegIndex = clampInt32(i + 1)
+		l.Payload.MultisportLegCount = clampInt32(len(legs))
+	}
+	return legs
 }
 
 // ---------------------------------------------------------------------------
@@ -86,13 +107,13 @@ type gpxPt struct {
 	} `xml:"extensions"`
 }
 
-func parseGPX(raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream, error) {
+func parseGPX(raw []byte) ([]Leg, error) {
 	var g gpxFile
 	if err := xml.Unmarshal(raw, &g); err != nil { //nolint:gosec // G709: encoding/xml resolves no external entities; decodes into a fixed struct
-		return nil, nil, fmt.Errorf("gpx: %w", err)
+		return nil, fmt.Errorf("gpx: %w", err)
 	}
 	if len(g.Trk) == 0 {
-		return nil, nil, fmt.Errorf("gpx: no tracks")
+		return nil, fmt.Errorf("gpx: no tracks")
 	}
 
 	var pts []gpxPt
@@ -102,10 +123,10 @@ func parseGPX(raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStre
 		}
 	}
 	if len(pts) == 0 {
-		return nil, nil, fmt.Errorf("gpx: no track points")
+		return nil, fmt.Errorf("gpx: no track points")
 	}
 
-	b := newActivityBuilder(g.Trk[0].Name, g.Trk[0].Type)
+	b := newActivityBuilder(g.Trk[0].Name, kindFromLabel(g.Trk[0].Type))
 	for _, p := range pts {
 		t, _ := time.Parse(time.RFC3339, p.Time)
 		var power *int
@@ -119,136 +140,11 @@ func parseGPX(raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStre
 			Alt: p.Ele, HR: p.Ext.HR, Cad: p.Ext.Cad, Power: power, Temp: p.Ext.ATemp,
 		})
 	}
-	return b.finish()
-}
-
-// ---------------------------------------------------------------------------
-// TCX
-// ---------------------------------------------------------------------------
-
-type tcxFile struct {
-	XMLName    xml.Name `xml:"TrainingCenterDatabase"`
-	Activities struct {
-		Activity []struct {
-			Sport string `xml:"Sport,attr"`
-			Lap   []struct {
-				Track struct {
-					Pt []tcxPt `xml:"Trackpoint"`
-				} `xml:"Track"`
-			} `xml:"Lap"`
-		} `xml:"Activity"`
-	} `xml:"Activities"`
-}
-
-type tcxPt struct {
-	Time     string `xml:"Time"`
-	Position *struct {
-		Lat float64 `xml:"LatitudeDegrees"`
-		Lon float64 `xml:"LongitudeDegrees"`
-	} `xml:"Position"`
-	Alt   *float64 `xml:"AltitudeMeters"`
-	Dist  *float64 `xml:"DistanceMeters"`
-	Cad   *int     `xml:"Cadence"`
-	HRBpm *struct {
-		Value int `xml:"Value"`
-	} `xml:"HeartRateBpm"`
-	Ext struct {
-		Watts *int     `xml:"TPX>Watts"`
-		Speed *float64 `xml:"TPX>Speed"`
-	} `xml:"Extensions"`
-}
-
-func parseTCX(raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream, error) {
-	var x tcxFile
-	if err := xml.Unmarshal(raw, &x); err != nil { //nolint:gosec // G709: encoding/xml resolves no external entities; decodes into a fixed struct
-		return nil, nil, fmt.Errorf("tcx: %w", err)
-	}
-	if len(x.Activities.Activity) == 0 {
-		return nil, nil, fmt.Errorf("tcx: no activities")
-	}
-	act := x.Activities.Activity[0]
-
-	b := newActivityBuilder("", act.Sport)
-	for _, lap := range act.Lap {
-		for _, p := range lap.Track.Pt {
-			t, _ := time.Parse(time.RFC3339, p.Time)
-			sp := samplePoint{Time: t, Alt: p.Alt, Dist: p.Dist, Cad: p.Cad, Power: p.Ext.Watts, Speed: p.Ext.Speed}
-			if p.Position != nil {
-				sp.HasLatLon, sp.Lat, sp.Lon = true, p.Position.Lat, p.Position.Lon
-			}
-			if p.HRBpm != nil {
-				hr := p.HRBpm.Value
-				sp.HR = &hr
-			}
-			b.add(sp)
-		}
-	}
-	return b.finish()
-}
-
-// ---------------------------------------------------------------------------
-// FIT (Garmin/Wahoo/etc. binary)
-// ---------------------------------------------------------------------------
-
-func parseFIT(raw []byte) (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream, error) {
-	f, err := fit.Decode(bytes.NewReader(raw))
+	leg, err := b.finish()
 	if err != nil {
-		return nil, nil, fmt.Errorf("fit: %w", err)
+		return nil, err
 	}
-	act, err := f.Activity()
-	if err != nil {
-		return nil, nil, fmt.Errorf("fit: not an activity file: %w", err)
-	}
-
-	sport := ""
-	if len(act.Sessions) > 0 {
-		sport = act.Sessions[0].Sport.String()
-	}
-
-	b := newActivityBuilder("", sport)
-	for _, rec := range act.Records {
-		if rec.Timestamp.IsZero() {
-			continue
-		}
-		b.add(fitRecordSample(rec))
-	}
-	return b.finish()
-}
-
-// fitRecordSample converts one FIT record, skipping invalid (sentinel) fields.
-func fitRecordSample(rec *fit.RecordMsg) samplePoint {
-	sp := samplePoint{Time: rec.Timestamp}
-	if !rec.PositionLat.Invalid() && !rec.PositionLong.Invalid() {
-		sp.HasLatLon = true
-		sp.Lat = rec.PositionLat.Degrees()
-		sp.Lon = rec.PositionLong.Degrees()
-	}
-	if v := rec.GetAltitudeScaled(); !math.IsNaN(v) {
-		sp.Alt = &v
-	}
-	if v := rec.GetDistanceScaled(); !math.IsNaN(v) {
-		sp.Dist = &v
-	}
-	if v := rec.GetSpeedScaled(); !math.IsNaN(v) {
-		sp.Speed = &v
-	}
-	if rec.HeartRate != 0xFF {
-		hr := int(rec.HeartRate)
-		sp.HR = &hr
-	}
-	if rec.Cadence != 0xFF {
-		c := int(rec.Cadence)
-		sp.Cad = &c
-	}
-	if rec.Power != 0xFFFF {
-		p := int(rec.Power)
-		sp.Power = &p
-	}
-	if rec.Temperature != 0x7F {
-		t := float64(rec.Temperature)
-		sp.Temp = &t
-	}
-	return sp
+	return []Leg{leg}, nil
 }
 
 // ---------------------------------------------------------------------------
@@ -269,12 +165,26 @@ type samplePoint struct {
 }
 
 type activityBuilder struct {
-	name, sport string
-	pts         []samplePoint
+	name string
+	kind sportKind
+	pts  []samplePoint
+
+	// Optional facts the file states beyond its samples.
+	laps     []*cairnv1.ActivityLap
+	timezone string
+	// start/end bound the leg when the file states them (multisport legs);
+	// zero means first/last sample.
+	start, end time.Time
+	// moving is the timer time when the file states or implies one; 0 means
+	// the elapsed time.
+	moving time.Duration
+	// rebaseDist subtracts the first sample's distance: a leg of a file whose
+	// distance counter runs across legs.
+	rebaseDist bool
 }
 
-func newActivityBuilder(name, sport string) *activityBuilder {
-	return &activityBuilder{name: name, sport: sport}
+func newActivityBuilder(name string, kind sportKind) *activityBuilder {
+	return &activityBuilder{name: name, kind: kind}
 }
 
 func (b *activityBuilder) add(p samplePoint) {
@@ -286,6 +196,11 @@ func (b *activityBuilder) add(p samplePoint) {
 
 // columns accumulates the per-sample stream columns and running totals.
 type columns struct {
+	rebase                                        bool
+	lastLat, lastLon                              float64
+	hasLast                                       bool
+	distBase                                      float64
+	hasBase                                       bool
 	lat, lon, alt, dist, speed, temp              []float64
 	hr, power, cad                                []int32
 	haveLL, haveAlt, haveDist                     bool
@@ -296,6 +211,9 @@ type columns struct {
 	prevAlt                                       *float64
 }
 
+// newColumns sizes the columns. Float channels start as NaN, the wire form's
+// marker for "no value at this sample" (a fix lost mid-activity must not read
+// as latitude 0, longitude 0); int channels are dense.
 func newColumns(n int) *columns {
 	return &columns{
 		lat: mkF(n), lon: mkF(n), alt: mkF(n), dist: mkF(n), speed: mkF(n),
@@ -315,12 +233,19 @@ func (c *columns) addGeo(pts []samplePoint, i int) {
 	if p.HasLatLon {
 		c.lat[i], c.lon[i] = p.Lat, p.Lon
 		c.haveLL = true
-		if i > 0 && pts[i-1].HasLatLon {
-			c.cumDist += haversine(pts[i-1].Lat, pts[i-1].Lon, p.Lat, p.Lon)
+		if c.hasLast {
+			c.cumDist += haversine(c.lastLat, c.lastLon, p.Lat, p.Lon)
 		}
+		c.lastLat, c.lastLon, c.hasLast = p.Lat, p.Lon, true
 	}
 	if p.Dist != nil {
-		c.dist[i] = *p.Dist
+		if !c.hasBase {
+			c.hasBase = true
+			if c.rebase {
+				c.distBase = *p.Dist
+			}
+		}
+		c.dist[i] = math.Max(0, *p.Dist-c.distBase)
 		c.haveDist = true
 	} else if c.haveLL {
 		c.dist[i] = c.cumDist
@@ -406,8 +331,12 @@ func (c *columns) fillStream(st *cairnv1.ActivityStream) {
 func (c *columns) summary(n int) *cairnv1.ActivitySummary {
 	summary := &cairnv1.ActivitySummary{}
 	if c.haveDist {
-		d := c.dist[n-1]
-		summary.DistanceM = &d
+		for i := n - 1; i >= 0; i-- {
+			if d := c.dist[i]; !math.IsNaN(d) {
+				summary.DistanceM = &d
+				break
+			}
+		}
 	}
 	if c.haveAlt {
 		summary.ElevationGainM = &c.elevGain
@@ -423,65 +352,85 @@ func (c *columns) summary(n int) *cairnv1.ActivitySummary {
 	return summary
 }
 
-func (b *activityBuilder) finish() (*cairnv1.ActivitySourcePayload, *cairnv1.ActivityStream, error) {
-	if len(b.pts) == 0 {
-		return nil, nil, fmt.Errorf("no timestamped track points")
+// extend widens the stated bounds to cover [from, to].
+func (b *activityBuilder) extend(from, to time.Time) {
+	if b.start.IsZero() || from.Before(b.start) {
+		b.start = from
 	}
-	start := b.pts[0].Time
-	end := b.pts[len(b.pts)-1].Time
+	if to.After(b.end) {
+		b.end = to
+	}
+}
 
-	typ, disc := mapSport(b.sport)
+// finish turns the collected samples and facts into a leg. A leg without
+// samples is valid when the file states its start and end.
+func (b *activityBuilder) finish() (Leg, error) {
+	start, end := b.start, b.end
+	if len(b.pts) > 0 {
+		if start.IsZero() {
+			start = b.pts[0].Time
+		}
+		if end.IsZero() || end.Before(b.pts[len(b.pts)-1].Time) {
+			end = b.pts[len(b.pts)-1].Time
+		}
+	}
+	if start.IsZero() || !end.After(start) {
+		return Leg{}, fmt.Errorf("no timestamped track points")
+	}
+	elapsed := end.Sub(start)
+	moving := b.moving
+	if moving <= 0 || moving > elapsed {
+		moving = elapsed
+	}
 	title := b.name
 	if title == "" {
 		title = "Imported Activity"
 	}
-
+	tz := b.timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	payload := &cairnv1.ActivitySourcePayload{
+		Type:               b.kind.typ,
+		Discipline:         b.kind.discipline,
+		IsEbike:            b.kind.ebike,
+		IsVirtual:          b.kind.virtual,
+		ProviderNativeType: b.kind.native,
+		Title:              title,
+		StartTime:          timestamppb.New(start.UTC()),
+		EndTime:            timestamppb.New(end.UTC()),
+		ElapsedDuration:    durationpb.New(elapsed),
+		MovingDuration:     durationpb.New(moving),
+		Timezone:           tz,
+		Summary:            &cairnv1.ActivitySummary{},
+		Laps:               b.laps,
+	}
 	n := len(b.pts)
+	if n == 0 {
+		return Leg{Payload: payload}, nil
+	}
 	st := &cairnv1.ActivityStream{SampleCount: clampInt32(n), ResolutionHz: 1.0}
 	st.TimeS = make([]float64, n)
-
 	c := newColumns(n)
+	c.rebase = b.rebaseDist
 	for i, p := range b.pts {
 		st.TimeS[i] = p.Time.Sub(start).Seconds()
 		c.addGeo(b.pts, i)
 		c.addSensors(p, i)
 	}
 	c.fillStream(st)
-
-	payload := &cairnv1.ActivitySourcePayload{
-		Type:               typ,
-		Discipline:         disc,
-		ProviderNativeType: b.sport,
-		Title:              title,
-		StartTime:          timestamppb.New(start.UTC()),
-		EndTime:            timestamppb.New(end.UTC()),
-		ElapsedDuration:    durationpb.New(end.Sub(start)),
-		MovingDuration:     durationpb.New(end.Sub(start)),
-		Timezone:           "UTC",
-		Summary:            c.summary(n),
-	}
-	return payload, st, nil
+	payload.Summary = c.summary(n)
+	return Leg{Payload: payload, Stream: st}, nil
 }
 
-func mapSport(sport string) (cairnv1.ActivityType, cairnv1.Discipline) {
-	s := strings.ToLower(sport)
-	switch {
-	case strings.Contains(s, "cycl"), strings.Contains(s, "ride"), strings.Contains(s, "bike"), strings.Contains(s, "biking"):
-		return cairnv1.ActivityType_ACTIVITY_TYPE_RIDE, cairnv1.Discipline_DISCIPLINE_RIDE_ROAD
-	case strings.Contains(s, "run"):
-		return cairnv1.ActivityType_ACTIVITY_TYPE_RUN, cairnv1.Discipline_DISCIPLINE_RUN_ROAD
-	case strings.Contains(s, "hik"):
-		return cairnv1.ActivityType_ACTIVITY_TYPE_HIKE, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
-	case strings.Contains(s, "walk"):
-		return cairnv1.ActivityType_ACTIVITY_TYPE_WALK, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
-	case strings.Contains(s, "swim"):
-		return cairnv1.ActivityType_ACTIVITY_TYPE_SWIM, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
+func mkF(n int) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = math.NaN()
 	}
-	return cairnv1.ActivityType_ACTIVITY_TYPE_WORKOUT, cairnv1.Discipline_DISCIPLINE_UNSPECIFIED
+	return out
 }
-
-func mkF(n int) []float64 { return make([]float64, n) }
-func mkI(n int) []int32   { return make([]int32, n) }
+func mkI(n int) []int32 { return make([]int32, n) }
 
 // haversine returns the great-circle distance in metres.
 func haversine(lat1, lon1, lat2, lon2 float64) float64 {

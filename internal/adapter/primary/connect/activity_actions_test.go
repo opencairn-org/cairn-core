@@ -104,6 +104,8 @@ type fakeIngester struct {
 	repo *inmem.ActivityRepo
 	in   port.UploadInput
 	err  error
+	// legs > 1 makes the upload a multisport file with that many legs.
+	legs int
 }
 
 func (f *fakeIngester) IngestUpload(_ context.Context, in port.UploadInput) (port.UploadResult, error) {
@@ -111,8 +113,13 @@ func (f *fakeIngester) IngestUpload(_ context.Context, in port.UploadInput) (por
 	if f.err != nil {
 		return port.UploadResult{}, f.err
 	}
-	sid, aid := seedActivity(f.repo, in.UserID, "upload", actNow, 5000)
-	return port.UploadResult{ActivityID: aid, SourceID: sid, Action: "imported_new"}, nil
+	var res port.UploadResult
+	for range max(f.legs, 1) {
+		sid, aid := seedActivity(f.repo, in.UserID, "upload", actNow, 5000)
+		res.Legs = append(res.Legs, port.UploadLeg{ActivityID: aid, SourceID: sid, Action: "imported_new"})
+	}
+	res.ActivityID, res.SourceID, res.Action = res.Legs[0].ActivityID, res.Legs[0].SourceID, res.Legs[0].Action
+	return res, nil
 }
 
 // --- fixture ---------------------------------------------------------------
@@ -441,6 +448,30 @@ func TestUploadActivity(t *testing.T) {
 	if res.GetJobId() != "" {
 		t.Fatal("synchronous ingest reports no job id")
 	}
+	if ids := res.GetActivityIds(); len(ids) != 1 || ids[0] != res.GetActivityId() {
+		t.Fatalf("activity_ids %v, want only %s", ids, res.GetActivityId())
+	}
+
+	// A multisport file: every leg is listed and tagged, the first is
+	// activity_id, and the sport hint is ignored.
+	f.ing.legs = 3
+	multi, err := f.srv.UploadActivity(f.ctx, &v1.UploadActivityRequest{BlobId: key, Tags: []string{"tri"}, TypeHint: &typ})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := multi.GetActivityIds(); len(ids) != 3 || ids[0] != multi.GetActivityId() {
+		t.Fatalf("multisport activity_ids %v (activity_id %s)", ids, multi.GetActivityId())
+	}
+	for _, id := range multi.GetActivityIds() {
+		legID := domain.ActivityID(uuid.MustParse(id))
+		if tags := f.repo.Activities[legID].Tags; len(tags) != 1 || tags[0] != "tri" {
+			t.Errorf("leg %s tags %v", id, tags)
+		}
+		if co, ok := f.class.set[legID]; ok && co.Type != nil {
+			t.Errorf("leg %s took the sport hint", id)
+		}
+	}
+	f.ing.legs = 0
 
 	f.ing.err = port.NewActionError(port.ActionErrorQuota, "quota")
 	_, err = f.srv.UploadActivity(f.ctx, &v1.UploadActivityRequest{BlobId: key})

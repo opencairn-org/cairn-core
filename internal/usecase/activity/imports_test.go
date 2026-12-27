@@ -20,11 +20,13 @@ type fakeIngester struct {
 	repo        *inmem.ActivityRepo
 	files       int
 	manuals     int
+	in          port.UploadInput
 	validateErr error
 }
 
-func (f *fakeIngester) IngestFile(context.Context, port.UploadInput) (port.UploadResult, error) {
+func (f *fakeIngester) IngestFile(_ context.Context, in port.UploadInput) (port.UploadResult, error) {
 	f.files++
+	f.in = in
 	return port.UploadResult{Action: "imported_new"}, nil
 }
 
@@ -84,6 +86,27 @@ func TestImports_QuotaGatesUploadAndManual(t *testing.T) {
 	}
 	if f.ing.files != 1 || f.ing.manuals != 0 {
 		t.Errorf("ingested past the gate: files=%d manuals=%d", f.ing.files, f.ing.manuals)
+	}
+}
+
+// The ingester learns how many activities still fit, so it can refuse a
+// multisport file whose legs do not; no limit means no figure.
+func TestImports_UploadPassesRemainingQuota(t *testing.T) {
+	f := newImportsFixture(3)
+	aid := domain.ActivityID(uuid.New())
+	f.repo.Activities[aid] = domain.Activity{ID: aid, UserID: f.user}
+	if _, err := f.uc.IngestUpload(context.Background(), port.UploadInput{UserID: f.user, Raw: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	if f.ing.in.QuotaRemaining == nil || *f.ing.in.QuotaRemaining != 2 {
+		t.Errorf("remaining quota %v, want 2", f.ing.in.QuotaRemaining)
+	}
+	unlimited := newImportsFixture(0)
+	if _, err := unlimited.uc.IngestUpload(context.Background(), port.UploadInput{UserID: unlimited.user, Raw: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	if unlimited.ing.in.QuotaRemaining != nil {
+		t.Errorf("unlimited user got a remaining quota of %d", *unlimited.ing.in.QuotaRemaining)
 	}
 }
 

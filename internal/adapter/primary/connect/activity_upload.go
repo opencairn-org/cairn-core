@@ -94,21 +94,31 @@ func (s *ActivityServer) UploadActivity(ctx context.Context, req *v1.UploadActiv
 	if err != nil {
 		return nil, actionErr(err)
 	}
-	if err := s.applyUploadHints(ctx, userID, out.ActivityID, req); err != nil {
-		return nil, err
+	resp := &v1.UploadActivityResponse{ActivityId: out.ActivityID.String()}
+	legs := out.Legs
+	if len(legs) == 0 {
+		legs = []port.UploadLeg{{ActivityID: out.ActivityID}}
 	}
-	return &v1.UploadActivityResponse{ActivityId: out.ActivityID.String()}, nil
+	for _, leg := range legs {
+		resp.ActivityIds = append(resp.ActivityIds, leg.ActivityID.String())
+		// One sport hint cannot describe several legs: a multisport file
+		// takes only the tags.
+		if err := s.applyUploadHints(ctx, userID, leg.ActivityID, req, len(legs) == 1); err != nil {
+			return nil, err
+		}
+	}
+	return resp, nil
 }
 
 // applyUploadHints applies the optional tags and type/discipline hints through
 // the editor, as UpdateActivity would: tags appended, the classification as an
 // overlay, then one re-merge.
-func (s *ActivityServer) applyUploadHints(ctx context.Context, userID domain.UserID, id domain.ActivityID, req *v1.UploadActivityRequest) error {
+func (s *ActivityServer) applyUploadHints(ctx context.Context, userID domain.UserID, id domain.ActivityID, req *v1.UploadActivityRequest, classify bool) error {
 	patch := domain.ActivityPatch{AddTags: req.GetTags()}
-	if t, ok := activityTypeFromProto(req.GetTypeHint()); ok && req.TypeHint != nil {
+	if t, ok := activityTypeFromProto(req.GetTypeHint()); ok && req.TypeHint != nil && classify {
 		patch.Overlay.Type = &domain.Clearable[domain.ActivityType]{Value: &t}
 	}
-	if d, ok := disciplineFromProto(req.GetDisciplineHint()); ok && req.DisciplineHint != nil {
+	if d, ok := disciplineFromProto(req.GetDisciplineHint()); ok && req.DisciplineHint != nil && classify {
 		patch.Overlay.Discipline = &domain.Clearable[domain.Discipline]{Value: &d}
 	}
 	if patch.Empty() {
