@@ -161,6 +161,11 @@ type ActivityReader interface {
 		filter ActivityListFilter,
 	) (activities []domain.Activity, matched int, err error)
 
+	// ListMultisportLegs returns the user's activities of one multisport
+	// group ordered by leg index, transitions included. Soft-deleted legs
+	// are excluded.
+	ListMultisportLegs(ctx context.Context, userID domain.UserID, group string) ([]domain.Activity, error)
+
 	// ListFollowingFeed returns a reverse-chronological page of activities
 	// owned by users the viewer follows (accepted edges), restricted to
 	// non-private activities. Soft-deleted rows excluded.

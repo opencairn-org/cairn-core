@@ -2,6 +2,7 @@ package protoconv
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,8 +54,23 @@ func TestEnumsFromProto(t *testing.T) {
 		ActivityTypeFromProto(cairnv1.ActivityType_ACTIVITY_TYPE_UNSPECIFIED) != domain.ActivityTypeWorkout {
 		t.Error("activity type")
 	}
-	for v := range cairnv1.ActivityType_name {
-		_ = ActivityTypeFromProto(cairnv1.ActivityType(v))
+	// Every wire sport keeps its own domain type; none falls back to workout.
+	for v, name := range cairnv1.ActivityType_name {
+		got := ActivityTypeFromProto(cairnv1.ActivityType(v))
+		if v != 0 && string(got) != strings.ToLower(strings.TrimPrefix(name, "ACTIVITY_TYPE_")) {
+			t.Errorf("%s maps to %q", name, got)
+		}
+	}
+	if ActivityTypeFromProto(cairnv1.ActivityType_ACTIVITY_TYPE_TRANSITION) != domain.ActivityTypeTransition ||
+		ActivityTypeFromProto(cairnv1.ActivityType(9999)) != domain.ActivityTypeWorkout {
+		t.Error("transition / unknown activity type")
+	}
+	ms := ActivitySourcePayloadFromProto(&cairnv1.ActivitySourcePayload{MultisportGroup: "g", MultisportLegIndex: 2, MultisportLegCount: 3}).Multisport
+	if ms == nil || *ms != (domain.MultisportRef{Group: "g", LegIndex: 2, LegCount: 3}) {
+		t.Errorf("multisport reference %+v", ms)
+	}
+	if ActivitySourcePayloadFromProto(&cairnv1.ActivitySourcePayload{MultisportGroup: "g"}).Multisport != nil {
+		t.Error("a group without a leg number is not a reference")
 	}
 	if DisciplineFromProto(cairnv1.Discipline_DISCIPLINE_RUN_TRAIL) != domain.DisciplineRunTrail ||
 		DisciplineFromProto(cairnv1.Discipline_DISCIPLINE_UNSPECIFIED) != domain.DisciplineNone {

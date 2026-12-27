@@ -166,6 +166,41 @@ func TestMerge_RideGarminWinsPower_StravaWinsTitle(t *testing.T) {
 	}
 }
 
+// The multisport link comes from the earliest-imported source that has one;
+// a later source without it (or with another group) does not change it.
+func TestMerge_MultisportFromEarliestSource(t *testing.T) {
+	user := makeUserID("alice")
+	actID := makeActivityID("leg")
+	first := makeStravaRide("s1", user, actID, -2*time.Hour)
+	first.Parsed.Multisport = &MultisportRef{Group: "upload:abc", LegIndex: 3, LegCount: 5}
+	plain := makeGarminRide("g1", user, actID, -1*time.Hour)
+	other := makeGarminRide("g2", user, actID, 0)
+	other.Parsed.Multisport = &MultisportRef{Group: "garmin:9", LegIndex: 1, LegCount: 3}
+	resolver := func(t ActivityType) MergePolicy { return testMergePolicyFor(t) }
+
+	merged, err := Merge(actID, []ActivitySource{other, plain, first}, resolver, fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := merged.Multisport; m == nil || *m != (MultisportRef{Group: "upload:abc", LegIndex: 3, LegCount: 5}) {
+		t.Errorf("multisport %+v, want the first source's", m)
+	}
+
+	alone, err := Merge(actID, []ActivitySource{plain}, resolver, fixedNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alone.Multisport != nil {
+		t.Errorf("activity without a group got %+v", alone.Multisport)
+	}
+	if (&MultisportRef{Group: "g", LegIndex: 4, LegCount: 3}).Valid() || (*MultisportRef)(nil).Valid() {
+		t.Error("an out-of-range or missing reference counts as valid")
+	}
+	if ActivityTypeTransition.Countable() || !ActivityTypeRide.Countable() || !ActivityTypeTransition.Valid() {
+		t.Error("transition must be valid and not countable")
+	}
+}
+
 func TestMerge_AnyProvider_PicksUnnamedSource(t *testing.T) {
 	// Three sources: Strava, Garmin, Polar. Policy default = [garmin, _any].
 	// Strava provides power and Polar provides power. _any should match

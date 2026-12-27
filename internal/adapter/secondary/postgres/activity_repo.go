@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -51,7 +52,8 @@ const activityColumns = `
 	created_at, updated_at, deleted_at,
 	start_lat, start_lng, start_place,
 	hidden_by_admin,
-	gear_set_by
+	gear_set_by,
+	multisport_group, multisport_leg_index, multisport_leg_count
 `
 
 // GetActivity reads one activities row by ID.
@@ -93,6 +95,7 @@ func (r *ActivityRepo) SaveActivity(ctx context.Context, a domain.Activity) erro
 
 // activitySaveArgs builds the activitySaveSQL bind parameters.
 func activitySaveArgs(a domain.Activity, provenanceJSON []byte) []any {
+	msGroup, msLeg, msCount := multisportParams(a.Multisport)
 	var disciplineParam any
 	if a.Discipline != "" && a.Discipline != domain.DisciplineNone {
 		disciplineParam = string(a.Discipline)
@@ -140,7 +143,17 @@ func activitySaveArgs(a domain.Activity, provenanceJSON []byte) []any {
 		gearParam, tags, string(a.Privacy),
 		nullableTime(a.CreatedAt), deletedAtParam,
 		string(gearSetByOrMerge(a.GearSetBy)),
+		msGroup, msLeg, msCount,
 	}
+}
+
+// multisportParams maps the optional reference onto its three nullable columns.
+func multisportParams(ref *domain.MultisportRef) (group *string, leg, count *int32) {
+	if !ref.Valid() {
+		return nil, nil, nil
+	}
+	l, c := int32(min(ref.LegIndex, math.MaxInt32)), int32(min(ref.LegCount, math.MaxInt32)) //nolint:gosec // G115: clamped
+	return &ref.Group, &l, &c
 }
 
 // gearIDParams converts typed gear ids to the uuid slice pgx binds as uuid[].
@@ -172,7 +185,8 @@ const activitySaveSQL = `
 			merged_at,
 			gear_id, tags, privacy,
 			created_at, updated_at, deleted_at,
-			gear_set_by
+			gear_set_by,
+			multisport_group, multisport_leg_index, multisport_leg_count
 		) VALUES (
 			$1, $2,
 			$3, $4, $5, $6, $7, $8, $9,
@@ -191,7 +205,8 @@ const activitySaveSQL = `
 			$41,
 			$42, $43, $44,
 			COALESCE($45, now()), now(), $46,
-			$47
+			$47,
+			$48, $49, $50
 		)
 		ON CONFLICT (id) DO UPDATE SET
 			type = EXCLUDED.type,
@@ -235,6 +250,9 @@ const activitySaveSQL = `
 			merged_at = EXCLUDED.merged_at,
 			gear_id = EXCLUDED.gear_id,
 			gear_set_by = EXCLUDED.gear_set_by,
+			multisport_group = EXCLUDED.multisport_group,
+			multisport_leg_index = EXCLUDED.multisport_leg_index,
+			multisport_leg_count = EXCLUDED.multisport_leg_count,
 			tags = EXCLUDED.tags,
 			privacy = EXCLUDED.privacy,
 			-- created_at: never overwritten (preserves original creation time)
@@ -983,7 +1001,7 @@ func (r *ActivityRepo) ListActivitiesForUser(
 		   FROM activities
 		  WHERE user_id = $1
 		    AND start_time BETWEEN $2 AND $3
-		    AND deleted_at IS NULL
+		    AND deleted_at IS NULL AND type <> 'transition'
 		  ORDER BY start_time ASC`,
 		userID.UUID(), start, end,
 	)
@@ -1009,7 +1027,7 @@ func (r *ActivityRepo) ListRecentActivitiesForUser(
 		`SELECT `+activityColumns+`
 		   FROM activities
 		  WHERE user_id = $1
-		    AND deleted_at IS NULL
+		    AND deleted_at IS NULL AND type <> 'transition'
 		  ORDER BY start_time DESC
 		  LIMIT $2`,
 		userID.UUID(), limit,
@@ -1018,6 +1036,25 @@ func (r *ActivityRepo) ListRecentActivitiesForUser(
 		return nil, fmt.Errorf("list recent activities for %s: %w", userID, err)
 	}
 	return pgCollectRows(rows, scanActivityRow, "scan activity row", "iterate recent activities")
+}
+
+// ListMultisportLegs returns the legs of one multisport group in order.
+func (r *ActivityRepo) ListMultisportLegs(ctx context.Context, userID domain.UserID, group string) ([]domain.Activity, error) {
+	if group == "" {
+		return nil, nil
+	}
+	db := dbtx(ctx, r.pool)
+	rows, err := db.Query(ctx,
+		`SELECT `+activityColumns+`
+		   FROM activities
+		  WHERE user_id = $1 AND multisport_group = $2 AND deleted_at IS NULL
+		  ORDER BY multisport_leg_index, start_time`,
+		userID.UUID(), group,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list multisport legs for %s: %w", userID, err)
+	}
+	return pgCollectRows(rows, scanActivityRow, "scan activity row", "iterate multisport legs")
 }
 
 // ListPublicActivitiesForUser returns a user's public, non-hidden activities
@@ -1033,7 +1070,7 @@ func (r *ActivityRepo) ListPublicActivitiesForUser(ctx context.Context, userID d
 	rows, err := db.Query(ctx,
 		`SELECT `+activityColumns+`
 		   FROM activities
-		  WHERE user_id = $1 AND deleted_at IS NULL
+		  WHERE user_id = $1 AND deleted_at IS NULL AND type <> 'transition'
 		    AND privacy = 'public' AND hidden_by_admin = false
 		  ORDER BY start_time DESC
 		  LIMIT $2 OFFSET $3`,
@@ -1061,7 +1098,7 @@ func (r *ActivityRepo) CountPublicActivitiesForUser(ctx context.Context, userID 
 	var n int
 	if err := db.QueryRow(ctx,
 		`SELECT count(*) FROM activities
-		  WHERE user_id = $1 AND deleted_at IS NULL
+		  WHERE user_id = $1 AND deleted_at IS NULL AND type <> 'transition'
 		    AND privacy = 'public' AND hidden_by_admin = false`,
 		userID.UUID()).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count public activities for %s: %w", userID, err)
@@ -1079,7 +1116,7 @@ func (r *ActivityRepo) ActivityTotals(ctx context.Context, userID domain.UserID)
 		        COALESCE(sum(moving_duration_s), 0),
 		        COALESCE(sum(elevation_gain_m), 0)
 		   FROM activities
-		  WHERE user_id = $1 AND deleted_at IS NULL`,
+		  WHERE user_id = $1 AND deleted_at IS NULL AND type <> 'transition'`,
 		userID.UUID()).Scan(&out.Count, &out.DistanceM, &out.MovingS, &out.ElevationGainM)
 	if err != nil {
 		return port.ActivityTotalsResult{}, fmt.Errorf("activity totals: %w", err)
@@ -1097,7 +1134,7 @@ func (r *ActivityRepo) ActivityYearStats(ctx context.Context, userID domain.User
 		        COALESCE(sum(moving_duration_s), 0),
 		        COALESCE(sum(elevation_gain_m), 0)
 		   FROM activities
-		  WHERE user_id = $1 AND deleted_at IS NULL
+		  WHERE user_id = $1 AND deleted_at IS NULL AND type <> 'transition'
 		  GROUP BY yr ORDER BY yr DESC`,
 		userID.UUID())
 	if err != nil {
@@ -1125,7 +1162,7 @@ func activityFilterConds(
 	filter port.ActivityListFilter,
 	excludeDim string,
 ) (conds []string, args []any) {
-	conds = []string{"user_id = $1", "deleted_at IS NULL"}
+	conds = []string{"user_id = $1", "deleted_at IS NULL", "type <> 'transition'"}
 	args = []any{userID.UUID()}
 
 	add := func(cond string, val any) {
@@ -1233,7 +1270,7 @@ func (r *ActivityRepo) ActivityFacets(
 		return nil, nil, 0, fmt.Errorf("facet discipline: %w", err)
 	}
 	if err = db.QueryRow(ctx,
-		`SELECT count(*) FROM activities WHERE user_id = $1 AND deleted_at IS NULL`,
+		`SELECT count(*) FROM activities WHERE user_id = $1 AND deleted_at IS NULL AND type <> 'transition'`,
 		userID.UUID()).Scan(&total); err != nil {
 		return nil, nil, 0, fmt.Errorf("facet total: %w", err)
 	}
@@ -1333,7 +1370,7 @@ func (r *ActivityRepo) ListFollowingFeed(
 	rows, err := db.Query(ctx,
 		`SELECT `+activityColumns+`
 		   FROM activities a
-		   WHERE a.deleted_at IS NULL
+		   WHERE a.deleted_at IS NULL AND a.type <> 'transition'
 		     AND a.privacy <> 'private'
 		     AND a.hidden_by_admin = false
 		     AND a.user_id IN (
@@ -1394,6 +1431,7 @@ func scanActivityRow(row rowScanner) (domain.Activity, error) {
 		&a.StartLat, &a.StartLng, &x.startPlace,
 		&a.HiddenByAdmin,
 		&x.gearSetBy,
+		&x.msGroup, &x.msLeg, &x.msCount,
 	)
 	if err != nil {
 		return domain.Activity{}, err
@@ -1416,6 +1454,8 @@ type activityScanExtras struct {
 	gearSetBy             string
 	privacy               string
 	startPlace            *string
+	msGroup               *string
+	msLeg, msCount        *int32
 }
 
 // gearSetByOrMerge maps the zero value to the column default.
@@ -1454,6 +1494,9 @@ func (x *activityScanExtras) apply(a *domain.Activity) error {
 		a.GearID = &gid
 	}
 	a.GearSetBy = gearSetByOrMerge(domain.GearSetBy(x.gearSetBy))
+	if x.msGroup != nil && x.msLeg != nil && x.msCount != nil {
+		a.Multisport = &domain.MultisportRef{Group: *x.msGroup, LegIndex: int(*x.msLeg), LegCount: int(*x.msCount)}
+	}
 	return nil
 }
 
@@ -1519,7 +1562,7 @@ func (r *ActivityRepo) ActivityTotalsForRange(ctx context.Context, userID domain
 		        COALESCE(sum(moving_duration_s), 0),
 		        COALESCE(sum(elevation_gain_m), 0)
 		   FROM activities
-		  WHERE user_id = $1 AND deleted_at IS NULL
+		  WHERE user_id = $1 AND deleted_at IS NULL AND type <> 'transition'
 		    AND start_time >= $2 AND start_time < $3`,
 		userID.UUID(), start.UTC(), end.UTC()).Scan(&out.Count, &out.DistanceM, &out.MovingS, &out.ElevationGainM)
 	if err != nil {
@@ -1613,8 +1656,8 @@ func (r *ActivityRepo) UserFootprints(ctx context.Context, userIDs []domain.User
 	}
 	rows, err := db.Query(ctx, `
 		SELECT u.id,
-		       (SELECT count(*) FROM activities a WHERE a.user_id = u.id AND a.deleted_at IS NULL),
-		       (SELECT max(a.start_time) FROM activities a WHERE a.user_id = u.id AND a.deleted_at IS NULL),
+		       (SELECT count(*) FROM activities a WHERE a.user_id = u.id AND a.deleted_at IS NULL AND a.type <> 'transition'),
+		       (SELECT max(a.start_time) FROM activities a WHERE a.user_id = u.id AND a.deleted_at IS NULL AND a.type <> 'transition'),
 		       (SELECT COALESCE(sum(s.raw_size_bytes), 0) FROM activity_sources s WHERE s.user_id = u.id),
 		       (SELECT count(*) FROM external_accounts e WHERE e.user_id = u.id)
 		  FROM unnest($1::uuid[]) AS u(id)`, ids)

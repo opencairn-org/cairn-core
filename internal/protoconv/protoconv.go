@@ -89,6 +89,11 @@ func ActivitySourcePayloadFromProto(p *cairnv1.ActivitySourcePayload) domain.Act
 		GearName:        p.GetGearName(),
 		GearUnknown:     p.GetGearUnknown(),
 	}
+	if ref := (&domain.MultisportRef{
+		Group: p.GetMultisportGroup(), LegIndex: int(p.GetMultisportLegIndex()), LegCount: int(p.GetMultisportLegCount()),
+	}); ref.Valid() {
+		out.Multisport = ref
+	}
 	if ts := p.GetStartTime(); ts != nil {
 		out.StartTime = ts.AsTime()
 	}

@@ -165,6 +165,12 @@ func (p *Pipeline) RunFollowUps(ctx context.Context, ev ActivityChanged) error {
 			return fmt.Errorf("load activity: %w", err)
 		}
 		act = a
+		if !act.Type.Countable() {
+			// A multisport transition is only a leg of its event: no best
+			// efforts, segments, PR notifications or federation post.
+			log.Debug("follow-ups skipped: transition leg")
+			return nil
+		}
 		out := activity.IngestResult{ActivityID: ev.ActivityID, SourceID: ev.SourceID, Activity: act, Action: ev.Action}
 		p.sourceFollowUps(ctx, ev.SourceID, out, run)
 	}

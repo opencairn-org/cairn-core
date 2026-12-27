@@ -50,6 +50,27 @@ func (s *ActivityServer) ListLaps(ctx context.Context, req *v1.ListLapsRequest) 
 	return out, nil
 }
 
+// ListMultisportLegs returns the ordered legs of the activity's multisport
+// event; empty when it is not part of one.
+func (s *ActivityServer) ListMultisportLegs(ctx context.Context, req *v1.ListMultisportLegsRequest) (*v1.ListMultisportLegsResponse, error) {
+	act, err := s.activityUpdateLoad(ctx, req.GetActivityId())
+	if err != nil {
+		return nil, err
+	}
+	out := &v1.ListMultisportLegsResponse{}
+	if !act.Multisport.Valid() {
+		return out, nil
+	}
+	legs, err := s.Activities.ListMultisportLegs(ctx, act.UserID, act.Multisport.Group)
+	if err != nil {
+		return nil, connectError(connectrpc.CodeInternal, err)
+	}
+	for _, leg := range legs {
+		out.Legs = append(out.Legs, activityToProto(leg, nil))
+	}
+	return out, nil
+}
+
 func lapToProto(l domain.ActivityLap, pos int) *v1.ActivityLap {
 	idx := l.Index
 	if idx == 0 {

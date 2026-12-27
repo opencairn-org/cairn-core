@@ -137,12 +137,26 @@ func MergeWithOverrides(
 	// ----- 3. Derived invariants ---------------------------------------
 
 	mergeDeriveInvariants(&out)
+	out.Multisport = mergeMultisport(ordered)
 
 	// Tags default to empty (user-managed). The merge engine does not
 	// union source tags — that decision belongs to the use case, which
 	// can read the previous Activity's tag set and preserve it.
 
 	return out, nil
+}
+
+// mergeMultisport takes the multisport reference of the earliest-imported
+// source that has one, so the group an activity belongs to does not change
+// when another provider's record of the same leg merges in later.
+func mergeMultisport(newestFirst []ActivitySource) *MultisportRef {
+	for i := len(newestFirst) - 1; i >= 0; i-- {
+		if ref := newestFirst[i].Parsed.Multisport; ref.Valid() {
+			cp := *ref
+			return &cp
+		}
+	}
+	return nil
 }
 
 // overrideWinner returns the pinned source for group g if it's present and

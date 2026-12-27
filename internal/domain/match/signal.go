@@ -74,10 +74,18 @@ func sportGroup(s string) (group string, wildcard bool) {
 	return n, false
 }
 
+// transitionSport is the change-over leg of a multisport event. It overlaps
+// its neighbours in time and place, so it pairs only with another transition
+// and never with a wildcard class.
+const transitionSport = "transition"
+
 // sportsCompatible reports whether two classes could be the same activity.
 func sportsCompatible(a, b string) bool {
 	ga, wa := sportGroup(a)
 	gb, wb := sportGroup(b)
+	if ga == transitionSport || gb == transitionSport {
+		return ga == gb
+	}
 	return wa || wb || ga == gb
 }
 
