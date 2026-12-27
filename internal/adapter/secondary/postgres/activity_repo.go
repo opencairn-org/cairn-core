@@ -906,24 +906,49 @@ func (r *ActivityRepo) ExistingExternalIDs(ctx context.Context, provider string,
 	return out, rows.Err()
 }
 
-// FindSourceByExternalID implements dedup stage 1.
+// FindSourceByExternalID resolves a source across all users (worker results
+// address a source by its external account).
 func (r *ActivityRepo) FindSourceByExternalID(
 	ctx context.Context,
 	provider string,
 	externalAccountID *domain.ExternalAccountID,
 	externalID string,
 ) (domain.ActivitySource, error) {
+	return r.findSourceByExternalID(ctx, nil, provider, externalAccountID, externalID)
+}
+
+// FindUserSourceByExternalID implements dedup stage 1, within one user.
+func (r *ActivityRepo) FindUserSourceByExternalID(
+	ctx context.Context,
+	userID domain.UserID,
+	provider string,
+	externalAccountID *domain.ExternalAccountID,
+	externalID string,
+) (domain.ActivitySource, error) {
+	return r.findSourceByExternalID(ctx, &userID, provider, externalAccountID, externalID)
+}
+
+func (r *ActivityRepo) findSourceByExternalID(
+	ctx context.Context,
+	userID *domain.UserID,
+	provider string,
+	externalAccountID *domain.ExternalAccountID,
+	externalID string,
+) (domain.ActivitySource, error) {
 	db := dbtx(ctx, r.pool)
 
-	var accountParam any
+	var accountParam, userParam any
 	if externalAccountID != nil {
 		accountParam = externalAccountID.UUID()
 	}
+	if userID != nil {
+		userParam = userID.UUID()
+	}
 
-	// External_account_id may be NULL for manual uploads — the UNIQUE
-	// constraint in migration 5 treats NULL as distinct in Postgres, but
-	// dedup must treat (provider, NULL, external_id) as a single bucket
-	// per user. We disambiguate via IS NOT DISTINCT FROM.
+	// External_account_id may be NULL for uploads and manual entries — the
+	// UNIQUE constraint in migration 5 treats NULL as distinct in Postgres,
+	// but dedup must treat (provider, NULL, external_id) as a single bucket
+	// per user. We disambiguate via IS NOT DISTINCT FROM and the user filter.
 	row := db.QueryRow(ctx,
 		`SELECT `+sourceColumns+`
 		   FROM activity_sources
@@ -931,8 +956,9 @@ func (r *ActivityRepo) FindSourceByExternalID(
 		    AND external_account_id IS NOT DISTINCT FROM $2
 		    AND external_id = $3
 		    AND status != 'detached'
+		    AND ($4::uuid IS NULL OR user_id = $4)
 		  LIMIT 1`,
-		provider, accountParam, externalID,
+		provider, accountParam, externalID, userParam,
 	)
 	s, err := scanSourceRow(row)
 	if errors.Is(err, pgx.ErrNoRows) {

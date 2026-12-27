@@ -155,8 +155,8 @@ func (uc *IngestActivityFromWorker) Execute(ctx context.Context, in IngestInput)
 				return err
 			}
 		}
-		existing, err := uc.activities.FindSourceByExternalID(
-			ctx, in.Provider, in.ExternalAccountID, in.ExternalID,
+		existing, err := uc.activities.FindUserSourceByExternalID(
+			ctx, in.UserID, in.Provider, in.ExternalAccountID, in.ExternalID,
 		)
 		if err == nil {
 			return uc.handleReimport(ctx, existing, in, &result)

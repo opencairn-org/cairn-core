@@ -216,6 +216,19 @@ type SourceReader interface {
 	// which excludes them).
 	ListAllSourcesForActivity(ctx context.Context, id domain.ActivityID) ([]domain.ActivitySource, error)
 
+	// FindUserSourceByExternalID is FindSourceByExternalID restricted to one
+	// user's sources. Ingest dedups with it: sources without an external
+	// account (file uploads, manual entries) share the (provider, NULL) bucket
+	// across users, so the same file uploaded by two users must not resolve
+	// to the first user's source.
+	FindUserSourceByExternalID(
+		ctx context.Context,
+		userID domain.UserID,
+		provider string,
+		externalAccountID *domain.ExternalAccountID,
+		externalID string,
+	) (domain.ActivitySource, error)
+
 	// FindSourceByExternalID resolves a source's identity: exact match on
 	// (provider, external_account_id, external_id). Returns domain.ErrNotFound
 	// when no such source exists. Same-activity GROUPING is the matcher's job,
