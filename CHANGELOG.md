@@ -6,8 +6,14 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-27
+
 Runs one migration (78, adds three nullable columns and one index to
-`activities` and allows the new `transition` type; no downtime).
+`activities` and allows the new `transition` type; no downtime), no change to
+the configuration. A new minor version of the worker contract: provider
+workers must be upgraded to their `v0.8.x` release together with the server,
+workers of `v0.7.x` are refused. Uploaded files keep their laps, pauses and
+sports, and a multisport recording becomes one activity per leg.
 
 ### Added
 - Multisport. An uploaded FIT file with several sessions (a triathlon, a
