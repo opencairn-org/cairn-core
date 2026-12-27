@@ -6,7 +6,55 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+Runs one migration (78, adds three nullable columns and one index to
+`activities` and allows the new `transition` type; no downtime).
+
+### Added
+- Multisport. An uploaded FIT file with several sessions (a triathlon, a
+  duathlon, a brick workout) or a TCX file with several activities becomes one
+  activity per leg instead of one activity mixing all sports. The legs are
+  linked: the activity page shows "leg 2 of 3" with links to the others, and
+  the activity list marks them with a badge. Each leg counts as one activity
+  for the quota; a file whose legs do not all fit is refused as a whole.
+- The change-over between two legs is an activity of the new type
+  `transition`. It appears only inside its multisport event: not in the
+  activity list, totals, statistics, training load, records, heatmap, feeds,
+  notifications or federation, it does not count against the quota, and it is
+  never merged with an activity of another provider.
+- Uploaded FIT and TCX files keep their laps. Before, laps showed only for
+  activities imported by a provider worker.
+- API: `Activity.multisport` (group, leg number, leg count),
+  `ActivityService.ListMultisportLegs`, `UploadActivityResponse.activity_ids`
+  (every activity the file produced; `activity_id` stays the first),
+  `ACTIVITY_TYPE_TRANSITION`, and the fields `multisport_group`,
+  `multisport_leg_index` and `multisport_leg_count` on
+  `ActivitySourcePayload` for provider workers. REST: `activity_ids` in the
+  upload response, `GET /api/activities/{id}/legs`, and `multisport_leg` /
+  `multisport_legs` in the activity feed.
+
+### Changed
+- Uploaded FIT files: the moving time comes from the recording's pause and
+  resume events (before, it equalled the elapsed time), the sport and
+  sub-sport of the session set type and discipline for all sports Cairn knows
+  (before, only ride, run, swim, hike and walk), and the time zone comes from
+  the device's clock offset when the file has one (before, always UTC).
+- Uploading a multisport file ignores the sport hint of the upload request;
+  tags apply to every leg.
+- A multisport file uploaded before this version stays one activity until the
+  same file is uploaded again; then the first leg replaces it and the other
+  legs are added.
+
 ### Fixed
+- Imported activities of ten sports (snowboard, skate, kayak, SUP, surf, golf,
+  climb, tennis, elliptical, wheelchair) were stored as generic workouts,
+  whatever the provider worker sent.
+- Two users uploading the same file: the second upload updated the first
+  user's activity instead of creating one for the second user.
+- Uploaded files with samples that have no GPS position (tunnel, indoor part,
+  late GPS fix) no longer draw a line to latitude 0, longitude 0; the samples
+  are stored without a position, and the distance skips the gap.
+- Deleting an activity for good no longer deletes an original file that
+  another activity's source still references.
 - Servers or `cairn migrate` runs that start at the same time no longer race
   through the same migrations, where one could fail with a duplicate-key
   error. They take turns through a lock row in a new `goose_lock` table, which
