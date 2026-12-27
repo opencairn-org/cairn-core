@@ -254,6 +254,24 @@ func TestRunnerCancelRunning(t *testing.T) {
 	}
 }
 
+// The legs of a multisport upload share one original file: purging one leg
+// must leave the file for the legs that still reference it.
+func TestRunnerPurgeKeepsSharedBlob(t *testing.T) {
+	ctx := t.Context()
+	leg := domain.ActivityID(uuid.New())
+	blobs := &fakeBlobs{objects: map[string]time.Time{}}
+	repo := &fakeRepo{deleted: []domain.ActivityID{leg}, referenced: map[string]bool{"raw/" + leg.String(): true}}
+	r := &Runner{Repo: repo, Blobs: blobs, BlobList: blobs}
+	r.Start(ctx)
+	job, err := r.Trigger(ctx, audit.Actor{}, domain.MaintenancePurgeSoftDeleted, nil, "PURGE_SOFT_DELETED")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := waitDone(t, r, job.ID); done.Processed != 1 || len(repo.purged) != 1 || len(blobs.deleted) != 0 {
+		t.Fatalf("purge deleted a blob another source references: %+v %v", done, blobs.deleted)
+	}
+}
+
 func TestRunnerPurgeAndGC(t *testing.T) {
 	ctx := t.Context()
 	now := time.Now().UTC()
