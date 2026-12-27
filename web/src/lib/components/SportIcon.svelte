@@ -26,6 +26,7 @@
 			if (t.startsWith('tennis')) return 'tennis';
 			if (t.startsWith('elliptical')) return 'elliptical';
 			if (t.startsWith('wheelchair')) return 'wheelchair';
+			if (t.startsWith('transition')) return 'transition';
 			return t;
 		})()
 	);
@@ -132,6 +133,10 @@
 		<circle cx="11" cy="16" r="5" />
 		<circle cx="13" cy="4.5" r="1.5" />
 		<path d="M13 7v5h4l2 5M13 9h3" />
+	{:else if base === 'transition'}
+		<!-- change-over between two legs: two opposed arrows -->
+		<path d="M4 8h14M14 4l4 4-4 4" />
+		<path d="M20 16H6M10 12l-4 4 4 4" />
 	{:else}
 		<!-- generic activity / pulse -->
 		<path d="M3 12h4l2-6 4 12 2-6h6" />
