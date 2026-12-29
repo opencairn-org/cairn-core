@@ -126,7 +126,7 @@
 	"multisport_open": "Whole event",
 	"multisport_back": "Back to the activity",
 	"multisport_none": "This activity is not part of a multisport event.",
-	"multisport_legs": "{legs} legs, {transitions} transitions",
+	"multisport_legs": "Legs: {legs} · Transitions: {transitions}",
 	"multisport_transition": "Transition",
 	"gear_prompt_badge": "Gear?",
 	"gear_prompt_text": "No gear set for this activity.",
