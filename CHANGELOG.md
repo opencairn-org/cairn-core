@@ -6,6 +6,15 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The activity list shows the legs of a multisport event together: one block
+  with the sports, the distance and time they add up to, and each leg as a row
+  in the order it was done. Before, the legs were separate rows with a badge,
+  newest first. A leg that a filter leaves alone stays a row of its own, and
+  the totals are those of the legs shown, so they leave the transitions out.
+- The activity page of a leg names the distance and time of the whole event,
+  transitions included, next to "leg 2 of 3".
+
 ## [0.8.0] — 2026-12-27
 
 Runs one migration (78, adds three nullable columns and one index to

@@ -122,6 +122,7 @@
 	"multisport_badge": "Multisport",
 	"multisport_title": "Multisport",
 	"multisport_leg_of": "Leg {leg} of {legs}",
+	"multisport_total": "Whole event: {distance} · {duration}",
 	"multisport_transition": "Transition",
 	"gear_prompt_badge": "Gear?",
 	"gear_prompt_text": "No gear set for this activity.",

@@ -404,6 +404,10 @@
 				{m.multisport_title()}
 				<span class="text-zinc-600">
 					· {m.multisport_leg_of({ leg: currentLeg.leg_index, legs: legs.length })}
+					· {m.multisport_total({
+						distance: formatDistance(legs.reduce((sum, leg) => sum + (leg.distance_m ?? 0), 0)),
+						duration: formatDuration(legs.reduce((sum, leg) => sum + leg.elapsed_duration_s, 0))
+					})}
 				</span>
 			</h2>
 			<ol class="flex flex-wrap gap-2">

@@ -7,6 +7,7 @@
 	import LoadError from '#lib/components/LoadError.svelte';
 	import { failureText, loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 	import { ensureOk } from '#lib/http.js';
+	import { groupMultisport } from '#lib/multisport.js';
 	import { ActivityFilter, humanize, type ActivityFacets } from '#lib/activity-filter.svelte.js';
 	import {
 		formatDistance,
@@ -31,6 +32,7 @@
 		// Position in a multisport event; absent when not part of one.
 		multisport_leg?: number;
 		multisport_legs?: number;
+		multisport_group?: string;
 	};
 	type Feed = {
 		total: number;
@@ -65,6 +67,9 @@
 	let pageNum = $state(1);
 	let loading = $state(false);
 	let failure = $state<LoadFailure | null>(null);
+
+	// The legs of a multisport event that follow each other are shown together.
+	const entries = $derived(groupMultisport(items));
 
 	const totalPages = $derived(feed ? Math.max(1, Math.ceil(feed.matched / PAGE_SIZE)) : 1);
 
@@ -262,85 +267,114 @@
 			{filter.active ? 'No activities match this filter.' : m.activities_empty()}
 		</div>
 	{:else}
+		{#snippet row(activity: FeedActivity)}
+			<a
+				href={`/activities/${activity.id}`}
+				class="flex items-center gap-5 rounded-lg border border-zinc-800 bg-zinc-900/40 px-5 py-4 transition-colors hover:border-zinc-700 hover:bg-zinc-900/80"
+			>
+				<div
+					class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-300"
+					title={activity.discipline || activity.type}
+				>
+					<SportIcon type={activity.discipline || activity.type} size={24} />
+				</div>
+				<div class="min-w-0 flex-1">
+					<div class="flex items-center gap-2">
+						<span class="truncate font-medium">
+							{activity.title || `${humanize(activity.discipline || activity.type)} Activity`}
+						</span>
+						{#if activity.multisport_leg && activity.multisport_legs}
+							<span
+								class="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-300"
+								title={m.multisport_leg_of({
+									leg: activity.multisport_leg,
+									legs: activity.multisport_legs
+								})}
+							>
+								{m.multisport_badge()}
+							</span>
+						{/if}
+						{#if activity.gear_unset}
+							<span
+								class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-300"
+								title={m.gear_prompt_list_hint()}
+							>
+								{m.gear_prompt_badge()}
+							</span>
+						{/if}
+					</div>
+					<div class="mt-0.5 text-xs text-zinc-500">
+						{formatRelativeDate(activity.start_time)}{activity.start_place
+							? ` · ${humanize(activity.discipline || activity.type)} from ${activity.start_place}`
+							: ` · ${activity.timezone}`}
+					</div>
+				</div>
+				<img
+					src={`/api/activities/${activity.id}/map.png`}
+					alt=""
+					loading="lazy"
+					class="hidden h-8 w-24 shrink-0 rounded border border-zinc-800 object-cover lg:block"
+					onerror={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')}
+				/>
+				<dl class="hidden gap-6 text-right text-xs text-zinc-400 md:flex">
+					<div>
+						<dt class="text-zinc-500">{m.col_distance()}</dt>
+						<dd class="mt-0.5 text-sm tabular-nums text-zinc-100">
+							{formatDistance(activity.distance_m)}
+						</dd>
+					</div>
+					<div>
+						<dt class="text-zinc-500">{m.col_duration()}</dt>
+						<dd class="mt-0.5 text-sm tabular-nums text-zinc-100">
+							{formatDuration(activity.elapsed_duration_s)}
+						</dd>
+					</div>
+					<div>
+						<dt class="text-zinc-500">{m.col_elevation()}</dt>
+						<dd class="mt-0.5 text-sm tabular-nums text-zinc-100">
+							{formatElevation(activity.elevation_gain_m)}
+						</dd>
+					</div>
+					<div>
+						<dt class="text-zinc-500">TSS</dt>
+						<dd class="mt-0.5 text-sm tabular-nums text-zinc-100">
+							{activity.tss != null ? activity.tss.toFixed(0) : m.placeholder_dash()}
+						</dd>
+					</div>
+				</dl>
+			</a>
+		{/snippet}
 		<ul class="space-y-3 transition-opacity duration-200" class:opacity-50={loading}>
-			{#each items as activity (activity.id)}
-				<li>
-					<a
-						href={`/activities/${activity.id}`}
-						class="flex items-center gap-5 rounded-lg border border-zinc-800 bg-zinc-900/40 px-5 py-4 transition-colors hover:border-zinc-700 hover:bg-zinc-900/80"
-					>
-						<div
-							class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-300"
-							title={activity.discipline || activity.type}
-						>
-							<SportIcon type={activity.discipline || activity.type} size={24} />
+			{#each entries as entry (entry.key)}
+				{#if entry.kind === 'single'}
+					<li>{@render row(entry.activity)}</li>
+				{:else}
+					<li class="rounded-lg border border-sky-500/20 bg-sky-500/5 p-2">
+						<div class="flex flex-wrap items-center gap-3 px-3 pb-2 pt-1 text-xs text-zinc-400">
+							<span
+								class="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-300"
+							>
+								{m.multisport_badge()}
+							</span>
+							<span class="flex items-center gap-1.5 text-zinc-300">
+								{#each entry.legs as leg (leg.id)}
+									<SportIcon type={leg.discipline || leg.type} size={16} />
+								{/each}
+							</span>
+							<span class="tabular-nums">
+								{m.multisport_total({
+									distance: formatDistance(entry.distance_m),
+									duration: formatDuration(entry.elapsed_duration_s)
+								})}
+							</span>
 						</div>
-						<div class="min-w-0 flex-1">
-							<div class="flex items-center gap-2">
-								<span class="truncate font-medium">
-									{activity.title || `${humanize(activity.discipline || activity.type)} Activity`}
-								</span>
-								{#if activity.multisport_leg && activity.multisport_legs}
-									<span
-										class="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-300"
-										title={m.multisport_leg_of({
-											leg: activity.multisport_leg,
-											legs: activity.multisport_legs
-										})}
-									>
-										{m.multisport_badge()}
-									</span>
-								{/if}
-								{#if activity.gear_unset}
-									<span
-										class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-300"
-										title={m.gear_prompt_list_hint()}
-									>
-										{m.gear_prompt_badge()}
-									</span>
-								{/if}
-							</div>
-							<div class="mt-0.5 text-xs text-zinc-500">
-								{formatRelativeDate(activity.start_time)}{activity.start_place
-									? ` · ${humanize(activity.discipline || activity.type)} from ${activity.start_place}`
-									: ` · ${activity.timezone}`}
-							</div>
-						</div>
-						<img
-							src={`/api/activities/${activity.id}/map.png`}
-							alt=""
-							loading="lazy"
-							class="hidden h-8 w-24 shrink-0 rounded border border-zinc-800 object-cover lg:block"
-							onerror={(e) => ((e.currentTarget as HTMLImageElement).style.display = 'none')}
-						/>
-						<dl class="hidden gap-6 text-right text-xs text-zinc-400 md:flex">
-							<div>
-								<dt class="text-zinc-500">{m.col_distance()}</dt>
-								<dd class="mt-0.5 text-sm tabular-nums text-zinc-100">
-									{formatDistance(activity.distance_m)}
-								</dd>
-							</div>
-							<div>
-								<dt class="text-zinc-500">{m.col_duration()}</dt>
-								<dd class="mt-0.5 text-sm tabular-nums text-zinc-100">
-									{formatDuration(activity.elapsed_duration_s)}
-								</dd>
-							</div>
-							<div>
-								<dt class="text-zinc-500">{m.col_elevation()}</dt>
-								<dd class="mt-0.5 text-sm tabular-nums text-zinc-100">
-									{formatElevation(activity.elevation_gain_m)}
-								</dd>
-							</div>
-							<div>
-								<dt class="text-zinc-500">TSS</dt>
-								<dd class="mt-0.5 text-sm tabular-nums text-zinc-100">
-									{activity.tss != null ? activity.tss.toFixed(0) : m.placeholder_dash()}
-								</dd>
-							</div>
-						</dl>
-					</a>
-				</li>
+						<ol class="space-y-2">
+							{#each entry.legs as leg (leg.id)}
+								<li>{@render row(leg)}</li>
+							{/each}
+						</ol>
+					</li>
+				{/if}
 			{/each}
 		</ul>
 
