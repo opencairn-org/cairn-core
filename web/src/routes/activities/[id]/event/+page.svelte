@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import SportIcon from '#lib/components/SportIcon.svelte';
 	import LoadError from '#lib/components/LoadError.svelte';
 	import { loadFailure, type LoadFailure } from '#lib/backend.svelte.js';
 	import { fetchJSON } from '#lib/http.js';
+	import { sumKnown } from '#lib/multisport.js';
 	import { humanize } from '#lib/activity-filter.svelte.js';
 	import { formatDate, formatDistance, formatDuration, formatElevation } from '#lib/format.js';
 	import type { PageData } from './$types';
@@ -31,19 +31,24 @@
 	let legs = $state<Leg[] | null>(null);
 	let failure = $state<LoadFailure | null>(null);
 
-	onMount(async () => {
-		try {
-			const body = await fetchJSON<{ legs?: Leg[] }>(`/api/activities/${a.id}/legs`);
-			legs = body.legs ?? [];
-		} catch (e) {
-			failure = loadFailure(e);
-		}
+	// Keyed on the activity: the page is reused when the route's id changes.
+	$effect(() => {
+		const id = a.id;
+		legs = null;
+		failure = null;
+		fetchJSON<{ legs?: Leg[] }>(`/api/activities/${id}/legs`)
+			.then((body) => {
+				if (id === a.id) legs = body.legs ?? [];
+			})
+			.catch((e) => {
+				if (id === a.id) failure = loadFailure(e);
+			});
 	});
 
-	const sum = (pick: (leg: Leg) => number | null) =>
-		(legs ?? []).reduce((total, leg) => total + (pick(leg) ?? 0), 0);
+	// Null when no leg has the value, so the page shows a dash and not a zero.
+	const sum = (pick: (leg: Leg) => number | null) => sumKnown((legs ?? []).map(pick));
 	const first = $derived(legs?.[0]);
-	const sports = $derived((legs ?? []).filter((leg) => leg.type !== 'transition'));
+	const transitions = $derived((legs ?? []).filter((leg) => leg.type === 'transition').length);
 
 	function legName(leg: Leg): string {
 		return leg.type === 'transition'
@@ -82,13 +87,13 @@
 			<div class="rounded-lg border border-zinc-800 bg-zinc-900/40 px-4 py-3">
 				<dt class="text-xs text-zinc-500">{m.col_duration()}</dt>
 				<dd class="mt-1 text-lg tabular-nums">
-					{formatDuration(sum((leg) => leg.elapsed_duration_s))}
+					{formatDuration(sum((leg) => leg.elapsed_duration_s) ?? 0)}
 				</dd>
 			</div>
 			<div class="rounded-lg border border-zinc-800 bg-zinc-900/40 px-4 py-3">
 				<dt class="text-xs text-zinc-500">{m.detail_stat_moving()}</dt>
 				<dd class="mt-1 text-lg tabular-nums">
-					{formatDuration(sum((leg) => leg.moving_duration_s))}
+					{formatDuration(sum((leg) => leg.moving_duration_s) ?? 0)}
 				</dd>
 			</div>
 			<div class="rounded-lg border border-zinc-800 bg-zinc-900/40 px-4 py-3">
@@ -99,7 +104,7 @@
 			</div>
 		</dl>
 		<p class="text-xs text-zinc-500">
-			{m.multisport_sports({ sports: sports.length, legs: legs.length })}
+			{m.multisport_legs({ legs: legs.length - transitions, transitions })}
 		</p>
 
 		<ol class="space-y-3">

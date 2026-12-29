@@ -126,7 +126,7 @@
 	"multisport_open": "Ganzes Event",
 	"multisport_back": "Zurück zur Aktivität",
 	"multisport_none": "Diese Aktivität gehört zu keinem Multisport-Event.",
-	"multisport_sports": "{sports} Sportarten, {legs} Abschnitte mit den Wechseln",
+	"multisport_legs": "{legs} Abschnitte, {transitions} Wechsel",
 	"multisport_transition": "Wechsel",
 	"gear_prompt_badge": "Ausrüstung?",
 	"gear_prompt_text": "Für diese Aktivität ist keine Ausrüstung gesetzt.",

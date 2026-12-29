@@ -68,8 +68,14 @@
 	let loading = $state(false);
 	let failure = $state<LoadFailure | null>(null);
 
-	// The legs of a multisport event that follow each other are shown together.
-	const entries = $derived(groupMultisport(items));
+	// The legs of a multisport event that follow each other are shown together,
+	// while the list is in order of time. Under another order the legs are rows
+	// like any other, each where that order puts it.
+	const entries = $derived(
+		filter.sort.startsWith('date_')
+			? groupMultisport(items)
+			: items.map((activity) => ({ kind: 'single' as const, key: activity.id, activity }))
+	);
 
 	const totalPages = $derived(feed ? Math.max(1, Math.ceil(feed.matched / PAGE_SIZE)) : 1);
 
@@ -267,7 +273,7 @@
 			{filter.active ? 'No activities match this filter.' : m.activities_empty()}
 		</div>
 	{:else}
-		{#snippet row(activity: FeedActivity)}
+		{#snippet row(activity: FeedActivity, inEvent: boolean)}
 			<a
 				href={`/activities/${activity.id}`}
 				class="flex items-center gap-5 rounded-lg border border-zinc-800 bg-zinc-900/40 px-5 py-4 transition-colors hover:border-zinc-700 hover:bg-zinc-900/80"
@@ -283,7 +289,7 @@
 						<span class="truncate font-medium">
 							{activity.title || `${humanize(activity.discipline || activity.type)} Activity`}
 						</span>
-						{#if activity.multisport_leg && activity.multisport_legs}
+						{#if !inEvent && activity.multisport_leg && activity.multisport_legs}
 							<span
 								class="shrink-0 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-300"
 								title={m.multisport_leg_of({
@@ -347,7 +353,7 @@
 		<ul class="space-y-3 transition-opacity duration-200" class:opacity-50={loading}>
 			{#each entries as entry (entry.key)}
 				{#if entry.kind === 'single'}
-					<li>{@render row(entry.activity)}</li>
+					<li>{@render row(entry.activity, false)}</li>
 				{:else}
 					<li class="rounded-lg border border-sky-500/20 bg-sky-500/5 p-2">
 						<div class="flex flex-wrap items-center gap-3 px-3 pb-2 pt-1 text-xs text-zinc-400">
@@ -362,10 +368,7 @@
 								{/each}
 							</span>
 							<span class="tabular-nums">
-								{m.multisport_total({
-									distance: formatDistance(entry.distance_m),
-									duration: formatDuration(entry.elapsed_duration_s)
-								})}
+								{formatDistance(entry.distance_m)} · {formatDuration(entry.elapsed_duration_s)}
 							</span>
 							{#if entry.legs[0]}
 								<a
@@ -378,7 +381,7 @@
 						</div>
 						<ol class="space-y-2">
 							{#each entry.legs as leg (leg.id)}
-								<li>{@render row(leg)}</li>
+								<li>{@render row(leg, true)}</li>
 							{/each}
 						</ol>
 					</li>

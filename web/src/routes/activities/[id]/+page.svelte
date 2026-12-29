@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { sumKnown } from '#lib/multisport.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
 		formatDate,
@@ -405,7 +406,7 @@
 				<span class="text-zinc-600">
 					· {m.multisport_leg_of({ leg: currentLeg.leg_index, legs: legs.length })}
 					· {m.multisport_total({
-						distance: formatDistance(legs.reduce((sum, leg) => sum + (leg.distance_m ?? 0), 0)),
+						distance: formatDistance(sumKnown(legs.map((leg) => leg.distance_m))),
 						duration: formatDuration(legs.reduce((sum, leg) => sum + leg.elapsed_duration_s, 0))
 					})}
 				</span>

@@ -17,7 +17,10 @@ All notable changes to Cairn are documented here. The format follows
   with the sports, the distance and time they add up to, and each leg as a row
   in the order it was done. Before, the legs were separate rows with a badge,
   newest first. A leg that a filter leaves alone stays a row of its own, and
-  the totals are those of the legs shown, so they leave the transitions out.
+  the distance and time on the block are those of the legs shown, so they
+  leave the transitions out. This applies while the list is sorted by date;
+  sorted by distance, duration, elevation or speed, each leg is a row where
+  that order puts it.
 - The activity page of a leg names the distance and time of the whole event,
   transitions included, next to "leg 2 of 3".
 
