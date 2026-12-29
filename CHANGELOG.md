@@ -6,6 +6,11 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.1] — 2026-12-29
+
+No migration, no change to the configuration or to the worker contract:
+provider workers of `v0.8.x` keep working.
+
 ### Added
 - A page for a multisport event, under "Whole event" in the activity list and
   on the activity page of each leg. It shows every activity of the event in
