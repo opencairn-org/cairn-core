@@ -367,6 +367,14 @@
 									duration: formatDuration(entry.elapsed_duration_s)
 								})}
 							</span>
+							{#if entry.legs[0]}
+								<a
+									href={`/activities/${entry.legs[0].id}/event`}
+									class="ml-auto text-accent-400 hover:text-accent-300"
+								>
+									{m.multisport_open()}
+								</a>
+							{/if}
 						</div>
 						<ol class="space-y-2">
 							{#each entry.legs as leg (leg.id)}

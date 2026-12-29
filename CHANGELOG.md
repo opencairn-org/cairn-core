@@ -6,6 +6,12 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A page for a multisport event, under "Whole event" in the activity list and
+  on the activity page of each leg. It shows every activity of the event in
+  the order it was done, the transitions included, with time, distance and
+  elevation of each and what they add up to.
+
 ### Changed
 - The activity list shows the legs of a multisport event together: one block
   with the sports, the distance and time they add up to, and each leg as a row
