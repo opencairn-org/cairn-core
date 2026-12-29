@@ -44,8 +44,11 @@ type dashFeedActivity struct {
 	// GearUnset: no gear and the user has not decided "no gear" either.
 	GearUnset bool `json:"gear_unset"`
 	// MultisportLeg/Legs: position in a multisport event; 0 when not part of one.
-	MultisportLeg  int `json:"multisport_leg,omitempty"`
-	MultisportLegs int `json:"multisport_legs,omitempty"`
+	// MultisportGroup is the same on every leg of one event, so the list can
+	// show them together.
+	MultisportLeg   int    `json:"multisport_leg,omitempty"`
+	MultisportLegs  int    `json:"multisport_legs,omitempty"`
+	MultisportGroup string `json:"multisport_group,omitempty"`
 }
 
 type dashFacet struct {
@@ -181,12 +184,14 @@ func dashFeedPaging(q url.Values) (limit, offset int) {
 // dashFeedActivityOf projects an activity into the feed's row shape.
 func dashFeedActivityOf(a domain.Activity, gearPrompt bool) dashFeedActivity {
 	var leg, legs int
+	var group string
 	if a.Multisport.Valid() {
-		leg, legs = a.Multisport.LegIndex, a.Multisport.LegCount
+		leg, legs, group = a.Multisport.LegIndex, a.Multisport.LegCount, a.Multisport.Group
 	}
 	return dashFeedActivity{
 		MultisportLeg:    leg,
 		MultisportLegs:   legs,
+		MultisportGroup:  group,
 		ID:               a.ID.String(),
 		Title:            a.Title,
 		Type:             string(a.Type),

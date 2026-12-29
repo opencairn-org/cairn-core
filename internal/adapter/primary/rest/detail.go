@@ -116,11 +116,13 @@ func (h *DetailHandlers) legs(w http.ResponseWriter, r *http.Request) {
 				"id":                 leg.ID.String(),
 				"leg_index":          leg.Multisport.LegIndex,
 				"type":               string(leg.Type),
+				"discipline":         string(leg.Discipline),
 				"title":              leg.Title,
 				"start_time":         leg.StartTime.UTC().Format(time.RFC3339),
 				"elapsed_duration_s": int64(leg.ElapsedDuration.Seconds()),
 				"moving_duration_s":  int64(leg.MovingDuration.Seconds()),
 				"distance_m":         leg.Summary.DistanceM,
+				"elevation_gain_m":   leg.Summary.ElevationGainM,
 				"current":            leg.ID == act.ID,
 			})
 		}

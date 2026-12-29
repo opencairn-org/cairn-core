@@ -100,6 +100,9 @@ func TestAPI_MultisportUpload(t *testing.T) {
 			Type     string `json:"type"`
 			Elapsed  int    `json:"elapsed_duration_s"`
 			Current  bool   `json:"current"`
+			// On every leg (the event page reads them); null or empty when unknown.
+			Discipline *string `json:"discipline"`
+			Elevation  any     `json:"elevation_gain_m"`
 		} `json:"legs"`
 	}
 	if err := json.Unmarshal(erin.do(http.MethodGet, "/api/activities/"+ids[2]+"/legs", nil, http.StatusOK), &legs); err != nil {
@@ -115,6 +118,9 @@ func TestAPI_MultisportUpload(t *testing.T) {
 		l := legs.Legs[i]
 		if l.ID != ids[i] || l.LegIndex != i+1 || l.Type != want.typ || l.Elapsed != want.elapsed || l.Current != (i == 2) {
 			t.Errorf("leg %d: %+v", i+1, l)
+		}
+		if l.Discipline == nil {
+			t.Errorf("leg %d has no discipline field", i+1)
 		}
 	}
 
