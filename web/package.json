@@ -61,7 +61,7 @@
     "#lib/*": "./src/lib/*"
   },
   "overrides": {
-    "tar": "8.2.1",
+    "tar": "8.2.2",
     "glob": "^15.0.0",
     "minimatch": "^11.0.10"
   }
