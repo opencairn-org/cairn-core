@@ -46,7 +46,7 @@
     "globals": "17.15.1",
     "jsdom": "31.3.0",
     "knip": "6.59.0",
-    "license-checker-rseidelsohn": "5.0.1",
+    "license-checker-rseidelsohn": "6.0.0",
     "prettier": "3.10.3",
     "prettier-plugin-svelte": "4.2.0",
     "svelte": "5.63.0",
