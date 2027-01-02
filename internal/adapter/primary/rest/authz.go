@@ -109,23 +109,51 @@ var familyPrefixes = []prefixRule{
 	{"/api/activities", scoped("activities")}, // social override below for kudos/comments
 }
 
-// classify returns the policy for a method+path. classified=false means the
-// path is not one we govern here (the SPA) — pass it through.
-func classify(path string) routePolicy {
+// matchSessionPrefix matches a session-only prefix (exact or sub-path).
+func matchSessionPrefix(path string) (routePolicy, bool) {
 	for _, p := range sessionPrefixes {
 		base := strings.TrimSuffix(p, "/")
 		if path == base || strings.HasPrefix(path, base+"/") {
-			return routePolicy{level: accSession, classified: true, explicit: true}
+			return routePolicy{level: accSession, classified: true, explicit: true}, true
 		}
+	}
+	return routePolicy{}, false
+}
+
+// matchesPublicPrefix reports whether path is served without a credential.
+func matchesPublicPrefix(path string) bool {
+	for _, p := range publicPrefixes {
+		if strings.HasPrefix(path, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchFamilyPrefix returns the scope policy of the longest matching data prefix.
+func matchFamilyPrefix(path string) (routePolicy, bool) {
+	best := routePolicy{}
+	bestLen := -1
+	for _, r := range familyPrefixes {
+		if strings.HasPrefix(path, r.prefix) && len(r.prefix) > bestLen {
+			best, bestLen = r.pol, len(r.prefix)
+		}
+	}
+	return best, bestLen >= 0
+}
+
+// classify returns the policy for a method+path. classified=false means the
+// path is not one we govern here (the SPA) — pass it through.
+func classify(path string) routePolicy {
+	if pol, ok := matchSessionPrefix(path); ok {
+		return pol
 	}
 	// /auth/password/change is the one /auth route that needs a live session.
 	if path == "/auth/password/change" {
 		return routePolicy{level: accSession, classified: true, explicit: true}
 	}
-	for _, p := range publicPrefixes {
-		if strings.HasPrefix(path, p) {
-			return routePolicy{level: accPublic, classified: true, explicit: true}
-		}
+	if matchesPublicPrefix(path) {
+		return routePolicy{level: accPublic, classified: true, explicit: true}
 	}
 	if path == "/api/quota" {
 		return routePolicy{level: accAny, classified: true, explicit: true}
@@ -135,15 +163,8 @@ func classify(path string) routePolicy {
 	if strings.HasPrefix(path, "/api/activities") && (strings.Contains(path, "/kudos") || strings.Contains(path, "/comments")) {
 		return scoped("social")
 	}
-	best := routePolicy{}
-	bestLen := -1
-	for _, r := range familyPrefixes {
-		if strings.HasPrefix(path, r.prefix) && len(r.prefix) > bestLen {
-			best, bestLen = r.pol, len(r.prefix)
-		}
-	}
-	if bestLen >= 0 {
-		return best
+	if pol, ok := matchFamilyPrefix(path); ok {
+		return pol
 	}
 	// Any other /api route is governed and fails closed to session-only so a
 	// new route is never silently reachable by a token; authzCoverageRoutes'

@@ -108,64 +108,102 @@ type gpxPt struct {
 	} `xml:"extensions"`
 }
 
-func parseGPX(raw []byte) ([]Leg, error) {
-	// Stream trkpt elements so a huge file never builds a whole parse tree in
-	// memory; the point cap is enforced as we go, before the allocation grows.
-	dec := xml.NewDecoder(bytes.NewReader(raw))
-	var (
-		trackName, trackType string
-		inTrk, sawPoint      bool
-		pts                  []gpxPt
-	)
+// gpxStream is the streamed contents of a GPX file: the first track's name and
+// type, and the bounded list of track points.
+type gpxStream struct {
+	name, typ string
+	pts       []gpxPt
+}
+
+func gpxErrf(err error) error {
+	return fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: encoding/xml resolves no external entities
+}
+
+// nextStartElement returns the next XML start element, or done at EOF.
+func nextStartElement(dec *xml.Decoder) (xml.StartElement, bool, error) {
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
-			break
+			return xml.StartElement{}, true, nil
 		}
 		if err != nil {
-			return nil, fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: encoding/xml resolves no external entities
+			return xml.StartElement{}, false, gpxErrf(err)
 		}
-		se, ok := tok.(xml.StartElement)
-		if !ok {
-			continue
-		}
-		switch se.Name.Local {
-		case "trk":
-			inTrk = true
-		case "name":
-			if inTrk && !sawPoint && trackName == "" {
-				var s string
-				if err := dec.DecodeElement(&s, &se); err != nil {
-					return nil, fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: see above
-				}
-				trackName = s
-			}
-		case "type":
-			if inTrk && !sawPoint && trackType == "" {
-				var s string
-				if err := dec.DecodeElement(&s, &se); err != nil {
-					return nil, fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: see above
-				}
-				trackType = s
-			}
-		case "trkpt":
-			if len(pts) >= MaxTrackPoints {
-				return nil, ErrTooManyPoints
-			}
-			var p gpxPt
-			if err := dec.DecodeElement(&p, &se); err != nil {
-				return nil, fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: see above
-			}
-			pts = append(pts, p)
-			sawPoint = true
+		if se, ok := tok.(xml.StartElement); ok {
+			return se, false, nil
 		}
 	}
-	if !sawPoint {
+}
+
+// gpxTrackMeta records the first track's <name>/<type> (before any point).
+func gpxTrackMeta(dec *xml.Decoder, se *xml.StartElement, s *gpxStream) error {
+	var v string
+	if err := dec.DecodeElement(&v, se); err != nil {
+		return gpxErrf(err)
+	}
+	if se.Name.Local == "name" && s.name == "" {
+		s.name = v
+	}
+	if se.Name.Local == "type" && s.typ == "" {
+		s.typ = v
+	}
+	return nil
+}
+
+// handleGPXElement folds one start element into the stream, enforcing the cap.
+func handleGPXElement(dec *xml.Decoder, se xml.StartElement, s *gpxStream, inTrk *bool) error {
+	switch se.Name.Local {
+	case "trk":
+		*inTrk = true
+	case "trkpt":
+		if len(s.pts) >= MaxTrackPoints {
+			return ErrTooManyPoints
+		}
+		var p gpxPt
+		if err := dec.DecodeElement(&p, &se); err != nil {
+			return gpxErrf(err)
+		}
+		s.pts = append(s.pts, p)
+	case "name", "type":
+		if *inTrk && len(s.pts) == 0 {
+			return gpxTrackMeta(dec, &se, s)
+		}
+	}
+	return nil
+}
+
+// streamGPX walks trkpt elements without building the whole parse tree, so a
+// huge file cannot exhaust memory; it stops at MaxTrackPoints.
+func streamGPX(raw []byte) (gpxStream, error) {
+	dec := xml.NewDecoder(bytes.NewReader(raw))
+	var s gpxStream
+	inTrk := false
+	for {
+		se, done, err := nextStartElement(dec)
+		if err != nil {
+			return gpxStream{}, err
+		}
+		if done {
+			break
+		}
+		if err := handleGPXElement(dec, se, &s, &inTrk); err != nil {
+			return gpxStream{}, err
+		}
+	}
+	return s, nil
+}
+
+func parseGPX(raw []byte) ([]Leg, error) {
+	s, err := streamGPX(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.pts) == 0 {
 		return nil, fmt.Errorf("gpx: no track points")
 	}
 
-	b := newActivityBuilder(trackName, kindFromLabel(trackType))
-	for _, p := range pts {
+	b := newActivityBuilder(s.name, kindFromLabel(s.typ))
+	for _, p := range s.pts {
 		t, _ := time.Parse(time.RFC3339, p.Time)
 		var power *int
 		if p.Ext.Power != nil {

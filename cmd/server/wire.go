@@ -302,14 +302,13 @@ func newApp(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, logger 
 		QuotaMaxActivities:  cfg.Quota.MaxActivitiesPerUser,
 		DefaultPollInterval: cfg.Scheduler.PollingInterval,
 		PublicBaseURL:       cfg.HTTP.PublicBaseURL,
-		SessionTTL:          cfg.Auth.SessionTTL,
-		SessionIdleMax:      cfg.Auth.SessionIdleMax,
-		EmailAdapter:        cfg.Email.Adapter,
-		EmailFrom:           cfg.Email.FromAddress,
-		StorageAdapter:      "minio",
-		DBPing:              pool.Ping,
-		OAuthEnabled:        cfg.Auth.OAuthEnabled,
-		FederationEnabled:   cfg.Federation.Enabled,
+		SessionTTL:          cfg.Auth.SessionTTL, SessionIdleMax: cfg.Auth.SessionIdleMax,
+		EmailAdapter:      cfg.Email.Adapter,
+		EmailFrom:         cfg.Email.FromAddress,
+		StorageAdapter:    "minio",
+		DBPing:            pool.Ping,
+		OAuthEnabled:      cfg.Auth.OAuthEnabled,
+		FederationEnabled: cfg.Federation.Enabled,
 	}
 	wireAppCoreRepos(app, pool, cfg)
 
