@@ -23,6 +23,11 @@ data:
   # links. MUST match the Ingress host (set it before going live).
   CAIRN_HTTP_PUBLIC_BASE_URL: "https://cairn.example.com"
 
+  # Required behind a proxy: the ingress controller's pod/CIDR. Without it
+  # forwarded client IPs are ignored and every client shares the proxy's bucket.
+  # Set this to your ingress-nginx controller's pod network (example below).
+  CAIRN_INSTANCE_TRUSTED_PROXIES: "10.0.0.0/8"
+
   # Reconciliation scheduler + reverse-geocoding (Nominatim, public OSM).
   CAIRN_SCHEDULER_ENABLED: "true"
   CAIRN_GEOCODER_ENABLED: "true"
