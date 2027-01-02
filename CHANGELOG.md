@@ -6,6 +6,59 @@ All notable changes to Cairn are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.8.2] — 2027-01-02
+
+A security-hardening release. Runs one migration (79, purges orphaned GPS/
+heart-rate stream rows and refreshes the continuous aggregates; no downtime),
+no change to the worker contract — provider workers of `v0.8.x` keep working.
+Two operational changes need attention before upgrading (see below): behind a
+reverse proxy you must now set `CAIRN_INSTANCE_TRUSTED_PROXIES`, and the server
+refuses to start with an empty, too-short or placeholder session secret or
+master key.
+
+### Security
+- Permanently deleting an activity or a user now erases their GPS and
+  heart-rate samples from `activity_streams` and from the continuous
+  aggregates, not just the parent rows. A one-off migration purges samples
+  orphaned by earlier deletes. Previously the full tracks — including home
+  locations — remained in the live table and every backup.
+- REST endpoints are held to the scope of the token that calls them: a personal
+  access token or OAuth token now reaches only the data families its scopes
+  grant, and sensitive routes require a real session. Cookie sessions are
+  unaffected.
+- The real client IP is resolved through `CAIRN_INSTANCE_TRUSTED_PROXIES`;
+  `X-Forwarded-For` is believed only from a configured proxy, so a client can
+  no longer spoof its address to evade the rate and login limits or forge the
+  audited IP.
+- Dynamic OAuth client registration (`POST /oauth/register`) requires
+  authentication — a logged-in session/PAT or the operator initial access token
+  `CAIRN_OAUTH_REGISTRATION_TOKEN`; it is never anonymous.
+- OAuth refresh-token rotation is atomic and detects reuse: a token used twice,
+  or a stolen token replayed after rotation, is refused and ends the whole
+  token family for that user and client.
+- `cairn rotate-key` now re-encrypts webhook signing secrets and federation
+  private keys too; rotating the master key no longer leaves them unreadable.
+- Suspended and deleted accounts are rejected for every credential type (PAT,
+  OAuth, passkey, OIDC), not only password login.
+- Map snapshots are keyed by the owner's privacy zones and re-rendered when a
+  zone changes, and are deleted with the activity; a privacy-zone load error now
+  fails closed (hides the track) instead of returning it.
+- Activity projections gate the summary tier behind its category, closing a
+  field leak. Secrets are validated at startup. `/metrics` can be gated with
+  `CAIRN_HTTP_METRICS_TOKEN` and is no longer routed by the example ingress;
+  `/readyz` returns a generic per-dependency status.
+
+### Changed
+- Uploaded GPX files are streamed with a 200k track-point ceiling and TCX/FIT
+  are bounded likewise; image decoding is held to a concurrency limit — one
+  upload can no longer exhaust the server's memory.
+- Inbound-webhook and internal JetStream streams carry per-message and (for the
+  unauthenticated webhook stream) on-disk size caps
+  (`CAIRN_NATS_WEBHOOK_STREAM_MAX_BYTES`).
+- The example Kubernetes manifests no longer hard-code a private StorageClass,
+  ship a NetworkPolicy that fences the NATS job bus to core and the workers, and
+  keep `/metrics` off the public ingress.
+
 ## [0.8.1] — 2026-12-29
 
 No migration, no change to the configuration or to the worker contract:
