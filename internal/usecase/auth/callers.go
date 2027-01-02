@@ -62,8 +62,26 @@ func (c *Callers) Resolve(ctx context.Context, cred Credential) (domain.UserID, 
 	return caller.UserID, ok
 }
 
-// Authenticate is Resolve returning the whole principal.
+// Authenticate is Resolve returning the whole principal. A resolved caller is
+// rejected when the user's account is disabled (suspended or soft-deleted), so
+// an admin suspension or account deletion immediately invalidates every live
+// credential — session, personal access token and OAuth token alike — without
+// relying on each being individually revoked.
 func (c *Callers) Authenticate(ctx context.Context, cred Credential) (Caller, bool) {
+	caller, ok := c.resolve(ctx, cred)
+	if !ok {
+		return Caller{}, false
+	}
+	if c.Users != nil {
+		u, err := c.Users.GetUser(ctx, caller.UserID)
+		if err != nil || u.Status.Disabled() {
+			return Caller{}, false
+		}
+	}
+	return caller, true
+}
+
+func (c *Callers) resolve(ctx context.Context, cred Credential) (Caller, bool) {
 	if cred.Cookie != "" {
 		if caller, ok := c.session(ctx, cred.Cookie, cred.TouchSession); ok {
 			return caller, true

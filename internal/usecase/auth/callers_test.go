@@ -129,3 +129,37 @@ func TestCallersAuthenticate(t *testing.T) {
 		t.Fatalf("resolve = %v %v", uid, ok)
 	}
 }
+
+// statusUsers is a UserReader that reports one status for every user.
+type statusUsers struct {
+	port.UserReader
+	status domain.UserStatus
+}
+
+func (s statusUsers) GetUser(_ context.Context, id domain.UserID) (domain.User, error) {
+	return domain.User{ID: id, Status: s.status}, nil
+}
+
+func TestCallersRejectsDisabledUser(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now().UTC()
+	alice := domain.UserID(uuid.New())
+	sid := domain.SessionID(uuid.New())
+	const cookie = "cookie-token"
+	sess := domain.Session{ID: sid, UserID: alice, ExpiresAt: now.Add(time.Hour)}
+	newCallers := func(status domain.UserStatus) *Callers {
+		return &Callers{
+			Sessions: &callerSessions{rows: map[string]domain.Session{hashKey(cookie): sess}},
+			Users:    statusUsers{status: status},
+			Now:      func() time.Time { return now },
+		}
+	}
+	if _, ok := newCallers(domain.UserStatusActive).Authenticate(ctx, Credential{Cookie: cookie}); !ok {
+		t.Fatal("active user must authenticate")
+	}
+	for _, st := range []domain.UserStatus{domain.UserStatusSuspended, domain.UserStatusDeleted} {
+		if _, ok := newCallers(st).Authenticate(ctx, Credential{Cookie: cookie}); ok {
+			t.Fatalf("%s user must not authenticate", st)
+		}
+	}
+}
