@@ -18,6 +18,7 @@ spec:
     metadata:
       labels:
         app: cairn-provider-strava
+        cairn.dev/nats-client: "true"
     spec:
       securityContext:
         runAsNonRoot: true
