@@ -1,10 +1,12 @@
 package rest
 
 import (
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
 	"github.com/opencairn-org/cairn-core/internal/port"
@@ -36,6 +38,10 @@ type OAuthServerHandlers struct {
 	BaseURL string
 	// DynamicRegistration enables POST /oauth/register.
 	DynamicRegistration bool
+	// RegistrationToken is the optional operator initial access token (RFC
+	// 7591 §3). When set, a headless client may register by presenting it as a
+	// bearer token; registration is never anonymous regardless.
+	RegistrationToken string
 	// DeviceLimit reports whether a client address may hit the device
 	// endpoints again; nil means unlimited.
 	DeviceLimit func(ip string) bool
@@ -220,7 +226,28 @@ func (h *OAuthServerHandlers) revoke(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK) // RFC 7009: always 200
 }
 
+// registrationAuthorized admits dynamic client registration for a logged-in
+// caller (session or personal access token, never an OAuth access token) or a
+// client presenting the operator's initial access token. It is never anonymous.
+func (h *OAuthServerHandlers) registrationAuthorized(r *http.Request) bool {
+	if _, ok := h.Auth.UserNoOAuth(r); ok {
+		return true
+	}
+	if h.RegistrationToken != "" {
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(got), []byte(h.RegistrationToken)) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *OAuthServerHandlers) register(w http.ResponseWriter, r *http.Request) {
+	if !h.registrationAuthorized(r) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		oauthTokenErrorStatus(w, http.StatusUnauthorized, "invalid_token", "dynamic client registration requires authentication")
+		return
+	}
 	var req struct {
 		ClientName              string   `json:"client_name"`
 		RedirectURIs            []string `json:"redirect_uris"`
@@ -375,6 +402,10 @@ func oauthTokenError(w http.ResponseWriter, code, desc string) {
 	case "server_error":
 		status = http.StatusInternalServerError
 	}
+	oauthTokenErrorStatus(w, status, code, desc)
+}
+
+func oauthTokenErrorStatus(w http.ResponseWriter, status int, code, desc string) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)

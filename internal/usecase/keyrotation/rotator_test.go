@@ -32,8 +32,38 @@ type fakeRepo struct {
 	tokens  []port.OAuthTokenCiphertexts
 	conns   []port.ConnectionSecretCiphertext
 	keys    []port.SigningKeySeedCiphertext
+	hooks   []port.WebhookSecretCiphertext
+	feds    []port.FederationKeyCiphertext
 	writes  int
 	connErr error
+}
+
+func (f *fakeRepo) WebhookSecrets(context.Context) ([]port.WebhookSecretCiphertext, error) {
+	return f.hooks, nil
+}
+
+func (f *fakeRepo) SetWebhookSecret(_ context.Context, id domain.WebhookEndpointID, s []byte) error {
+	for i := range f.hooks {
+		if f.hooks[i].ID == id {
+			f.hooks[i].Secret = s
+		}
+	}
+	f.writes++
+	return nil
+}
+
+func (f *fakeRepo) FederationKeys(context.Context) ([]port.FederationKeyCiphertext, error) {
+	return f.feds, nil
+}
+
+func (f *fakeRepo) SetFederationKey(_ context.Context, userID domain.UserID, s []byte) error {
+	for i := range f.feds {
+		if f.feds[i].UserID == userID {
+			f.feds[i].Private = s
+		}
+	}
+	f.writes++
+	return nil
 }
 
 func (f *fakeRepo) OAuthTokens(context.Context) ([]port.OAuthTokenCiphertexts, error) {
@@ -123,5 +153,27 @@ func TestRotator(t *testing.T) {
 	repo.connErr = errors.New("boom")
 	if _, err = (&Rotator{Repo: repo, Old: old, New: next}).Run(ctx); err == nil || err.Error() != "user_provider_configs (client secrets): boom" {
 		t.Fatalf("step error: %v", err)
+	}
+}
+
+// Webhook signing secrets and federation private keys are rotated too — a
+// master-key rotation that skipped them would brick webhooks and federation.
+func TestRotatorWebhookAndFederation(t *testing.T) {
+	ctx := context.Background()
+	old, next := fakeCipher{"old"}, fakeCipher{"new"}
+	hookID, uid := domain.WebhookEndpointID(uuid.New()), domain.UserID(uuid.New())
+	repo := &fakeRepo{
+		hooks: []port.WebhookSecretCiphertext{{ID: hookID, Secret: seal(old, "webhook_secret:"+hookID.String(), "hmac")}},
+		feds:  []port.FederationKeyCiphertext{{UserID: uid, Private: seal(old, "federation_key:"+uid.String(), "priv")}},
+	}
+	got, err := (&Rotator{Repo: repo, Old: old, New: next}).Run(ctx)
+	if err != nil || got != (Counts{Rotated: 2}) || repo.writes != 2 {
+		t.Fatalf("rotate: %+v %v writes=%d", got, err, repo.writes)
+	}
+	if pt, err := next.Decrypt(repo.hooks[0].Secret, []byte("webhook_secret:"+hookID.String())); err != nil || string(pt) != "hmac" {
+		t.Fatalf("webhook secret not re-encrypted: %q %v", pt, err)
+	}
+	if pt, err := next.Decrypt(repo.feds[0].Private, []byte("federation_key:"+uid.String())); err != nil || string(pt) != "priv" {
+		t.Fatalf("federation key not re-encrypted: %q %v", pt, err)
 	}
 }

@@ -2,9 +2,9 @@ package domain
 
 import "time"
 
-// ProjectedActivity is an activity as a non-owner may see it: the summary tier
-// is always present, every richer field only when its visibility category is
-// granted. The REST projection and the Connect ProjectedActivity message are
+// ProjectedActivity is an activity as a non-owner may see it: every field is
+// present only when its visibility category is granted (the summary tier
+// included). The REST projection and the Connect ProjectedActivity message are
 // both rendered from it, so the two surfaces cannot drift.
 type ProjectedActivity struct {
 	ID              ActivityID
@@ -41,13 +41,20 @@ type ProjectedActivity struct {
 // coordinates and the place name even when CategoryLocation is granted, and
 // StartLocationRedacted says so.
 func ProjectActivity(a Activity, cats CategorySet, zones []PrivacyZone) ProjectedActivity {
-	p := ProjectedActivity{
-		ID: a.ID, Title: a.Title, Type: a.Type, Discipline: a.Discipline,
-		StartTime: a.StartTime.UTC(), Timezone: a.Timezone,
-		ElapsedDuration: a.ElapsedDuration, MovingDuration: a.MovingDuration,
-		DistanceM: a.Summary.DistanceM, ElevationGainM: a.Summary.ElevationGainM,
-	}
+	p := ProjectedActivity{ID: a.ID}
+	// The summary tier (type, title, date, distance, time, elevation, calories)
+	// is itself gated: a viewer granted another category but NOT summary — a
+	// policy may grant exactly that — must not receive the title or distance.
 	if cats.Has(CategorySummary) {
+		p.Title = a.Title
+		p.Type = a.Type
+		p.Discipline = a.Discipline
+		p.StartTime = a.StartTime.UTC()
+		p.Timezone = a.Timezone
+		p.ElapsedDuration = a.ElapsedDuration
+		p.MovingDuration = a.MovingDuration
+		p.DistanceM = a.Summary.DistanceM
+		p.ElevationGainM = a.Summary.ElevationGainM
 		p.Description = a.Description
 		p.TSS = a.Summary.TSS
 		p.CaloriesKcal = a.Summary.CaloriesKcal

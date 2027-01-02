@@ -211,3 +211,44 @@ func TestOAuthDeviceEndpointsRateLimited(t *testing.T) {
 		t.Fatalf("limited: %d", rec.Code)
 	}
 }
+
+func TestRegistrationAuthorized(t *testing.T) {
+	h := &OAuthServerHandlers{Auth: &Auth{}, RegistrationToken: "operator-secret-token"}
+	cases := []struct {
+		name, authz string
+		want        bool
+	}{
+		{"anonymous refused", "", false},
+		{"wrong token refused", "Bearer nope", false},
+		{"operator token accepted", "Bearer operator-secret-token", true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "/oauth/register", nil)
+			if c.authz != "" {
+				r.Header.Set("Authorization", c.authz)
+			}
+			if got := h.registrationAuthorized(r); got != c.want {
+				t.Fatalf("registrationAuthorized = %v, want %v", got, c.want)
+			}
+		})
+	}
+
+	// With no operator token configured, a bearer value can never authorize.
+	noTok := &OAuthServerHandlers{Auth: &Auth{}}
+	r := httptest.NewRequest("POST", "/oauth/register", nil)
+	r.Header.Set("Authorization", "Bearer anything")
+	if noTok.registrationAuthorized(r) {
+		t.Fatal("no operator token must refuse every bearer")
+	}
+}
+
+func TestRegisterRejectsAnonymous(t *testing.T) {
+	h := &OAuthServerHandlers{Auth: &Auth{}, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	r := httptest.NewRequest("POST", "/oauth/register", strings.NewReader(`{"client_name":"x"}`))
+	w := httptest.NewRecorder()
+	h.register(w, r)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", w.Code)
+	}
+}

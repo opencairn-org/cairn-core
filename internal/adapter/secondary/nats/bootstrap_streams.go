@@ -47,7 +47,7 @@ const (
 func (b *Bus) BootstrapStreams(ctx context.Context) error {
 	replicas := 1 // adjust via config; single-node default
 
-	streams := natsBootstrapStreamConfigs(replicas)
+	streams := natsBootstrapStreamConfigs(replicas, b.cfg.WebhookStreamMaxBytes)
 
 	for _, sc := range streams {
 		if _, err := b.js.CreateOrUpdateStream(ctx, sc); err != nil {
@@ -81,8 +81,18 @@ func (b *Bus) BootstrapStreams(ctx context.Context) error {
 	return nil
 }
 
+// Per-message ceilings bound any single JetStream message. Internal streams
+// carry ids and metadata (payloads go through the object store), so a generous
+// ceiling is ample; the inbound-webhook stream is held to just above its 1 MiB
+// HTTP body cap (plus base64 + JSON envelope overhead).
+const (
+	natsInternalMaxMsgSize int32 = 8 << 20 // 8 MiB
+	natsWebhookMaxMsgSize  int32 = 2 << 20 // 2 MiB
+)
+
 // natsBootstrapStreamConfigs declares the canonical JetStream streams.
-func natsBootstrapStreamConfigs(replicas int) []jetstream.StreamConfig {
+// webhookMaxBytes (0 = unlimited) caps the unauthenticated webhook stream.
+func natsBootstrapStreamConfigs(replicas int, webhookMaxBytes int64) []jetstream.StreamConfig {
 	return []jetstream.StreamConfig{
 		{
 			Name:        StreamJobs,
@@ -92,6 +102,7 @@ func natsBootstrapStreamConfigs(replicas int) []jetstream.StreamConfig {
 			Storage:     jetstream.FileStorage,
 			Discard:     jetstream.DiscardNew,
 			Duplicates:  5 * time.Minute,
+			MaxMsgSize:  natsInternalMaxMsgSize,
 			Replicas:    replicas,
 		},
 		{
@@ -102,6 +113,7 @@ func natsBootstrapStreamConfigs(replicas int) []jetstream.StreamConfig {
 			Storage:     jetstream.FileStorage,
 			Discard:     jetstream.DiscardOld,
 			Duplicates:  1 * time.Minute,
+			MaxMsgSize:  natsInternalMaxMsgSize,
 			Replicas:    replicas,
 		},
 		{
@@ -113,6 +125,7 @@ func natsBootstrapStreamConfigs(replicas int) []jetstream.StreamConfig {
 			Discard:     jetstream.DiscardOld,
 			MaxAge:      7 * 24 * time.Hour,
 			Duplicates:  1 * time.Minute,
+			MaxMsgSize:  natsInternalMaxMsgSize,
 			Replicas:    replicas,
 		},
 		{
@@ -123,6 +136,7 @@ func natsBootstrapStreamConfigs(replicas int) []jetstream.StreamConfig {
 			Storage:     jetstream.FileStorage,
 			Discard:     jetstream.DiscardOld,
 			MaxAge:      30 * 24 * time.Hour,
+			MaxMsgSize:  natsInternalMaxMsgSize,
 			Replicas:    replicas,
 		},
 		{
@@ -138,7 +152,9 @@ func natsBootstrapStreamConfigs(replicas int) []jetstream.StreamConfig {
 			Retention:  jetstream.WorkQueuePolicy,
 			Storage:    jetstream.FileStorage,
 			Discard:    jetstream.DiscardOld,
-			MaxAge:     24 * time.Hour, // drop unprocessed webhooks after a day
+			MaxAge:     24 * time.Hour,  // drop unprocessed webhooks after a day
+			MaxBytes:   webhookMaxBytes, // bound the unauthenticated stream's disk use (0 = unlimited)
+			MaxMsgSize: natsWebhookMaxMsgSize,
 			Duplicates: 5 * time.Minute,
 			Replicas:   replicas,
 		},

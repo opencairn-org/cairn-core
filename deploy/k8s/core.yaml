@@ -30,6 +30,7 @@ spec:
     metadata:
       labels:
         app: cairn-core
+        cairn.dev/nats-client: "true"
     spec:
       securityContext:
         runAsNonRoot: true

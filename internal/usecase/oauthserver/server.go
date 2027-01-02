@@ -286,13 +286,32 @@ func (s *Server) Refresh(ctx context.Context, creds ClientCredentials, refreshTo
 	}
 	hash := HashToken(refreshToken)
 	stored, err := s.Repo.FindRefreshToken(ctx, hash)
-	if err != nil || !stored.IsValidAt(s.now()) || stored.ClientID != client.ClientID {
+	if err != nil || stored.ClientID != client.ClientID {
+		return TokenGrant{}, protoErr("invalid_grant", "refresh_token invalid or expired")
+	}
+	if stored.RevokedAt != nil {
+		// A spent token presented again: either it was stolen and is being
+		// traded in, or a client bug is replaying it. End the whole family so
+		// the legitimate holder's next rotation also fails and the breach
+		// surfaces, rather than silently minting a second valid pair.
+		_ = s.Repo.RevokeTokensForUserClient(ctx, client.ClientID, stored.UserID)
+		return TokenGrant{}, protoErr("invalid_grant", "refresh_token already used")
+	}
+	if !stored.IsValidAt(s.now()) { // expired
 		return TokenGrant{}, protoErr("invalid_grant", "refresh_token invalid or expired")
 	}
 	if err := s.sameAudience(resources, stored.Audience); err != nil {
 		return TokenGrant{}, err
 	}
-	_ = s.Repo.RevokeRefreshToken(ctx, hash) // best-effort: the new pair is issued either way
+	// Atomically revoke the presented token; losing this race means another
+	// request already rotated it, so treat a concurrent double-use as reuse.
+	switch consumed, cErr := s.Repo.ConsumeRefreshToken(ctx, hash); {
+	case cErr != nil:
+		return TokenGrant{}, serverErr("could not rotate refresh token", cErr)
+	case !consumed:
+		_ = s.Repo.RevokeTokensForUserClient(ctx, client.ClientID, stored.UserID)
+		return TokenGrant{}, protoErr("invalid_grant", "refresh_token already used")
+	}
 	granted := stored.Scope
 	if scope != "" {
 		granted = domain.JoinScopes(domain.FilterRequestedScopes(domain.ParseScopes(scope), domain.ParseScopes(stored.Scope)))

@@ -42,6 +42,24 @@ func (s *Session) IsActive(now time.Time) bool {
 	return now.Before(s.ExpiresAt)
 }
 
+// IsActiveWithin is IsActive plus an idle cut-off: a session untouched for
+// longer than idleMax is expired even before its absolute expiry. idleMax <= 0
+// disables the idle check. LastSeenAt is advanced on each touched request;
+// when it is zero (never touched) CreatedAt stands in.
+func (s *Session) IsActiveWithin(now time.Time, idleMax time.Duration) bool {
+	if !s.IsActive(now) {
+		return false
+	}
+	if idleMax <= 0 {
+		return true
+	}
+	last := s.LastSeenAt
+	if last.IsZero() {
+		last = s.CreatedAt
+	}
+	return !last.IsZero() && now.Sub(last) <= idleMax
+}
+
 // SessionAuthMethod enumerates the value space of migration 00002's
 // CHECK constraint on sessions.auth_method.
 type SessionAuthMethod string

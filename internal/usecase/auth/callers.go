@@ -14,11 +14,12 @@ import (
 // a session (cookie or cairn_ses_ bearer), a personal access token or an
 // OAuth access token. Every primary adapter authenticates through it.
 type Callers struct {
-	Sessions port.SessionRepo
-	PATs     port.PATRepo          // optional
-	OAuth    port.OAuthTokenLookup // optional
-	Users    port.UserReader       // role gates; optional
-	Now      func() time.Time
+	Sessions       port.SessionRepo
+	PATs           port.PATRepo          // optional
+	OAuth          port.OAuthTokenLookup // optional
+	Users          port.UserReader       // role gates; optional
+	SessionIdleMax time.Duration         // idle session cut-off; 0 disables
+	Now            func() time.Time
 }
 
 // Credential is what a request presented.
@@ -52,7 +53,7 @@ type Caller struct {
 	UserID    domain.UserID
 	Kind      CallerKind
 	SessionID domain.SessionID // CallerSession only
-	Scopes    []string         // CallerOAuth only; never nil then
+	Scopes    []string         // CallerOAuth and CallerPAT; never nil then
 }
 
 // Resolve returns the user behind cred, trying cookie, bearer session, PAT
@@ -62,8 +63,26 @@ func (c *Callers) Resolve(ctx context.Context, cred Credential) (domain.UserID, 
 	return caller.UserID, ok
 }
 
-// Authenticate is Resolve returning the whole principal.
+// Authenticate is Resolve returning the whole principal. A resolved caller is
+// rejected when the user's account is disabled (suspended or soft-deleted), so
+// an admin suspension or account deletion immediately invalidates every live
+// credential — session, personal access token and OAuth token alike — without
+// relying on each being individually revoked.
 func (c *Callers) Authenticate(ctx context.Context, cred Credential) (Caller, bool) {
+	caller, ok := c.resolve(ctx, cred)
+	if !ok {
+		return Caller{}, false
+	}
+	if c.Users != nil {
+		u, err := c.Users.GetUser(ctx, caller.UserID)
+		if err != nil || u.Status.Disabled() {
+			return Caller{}, false
+		}
+	}
+	return caller, true
+}
+
+func (c *Callers) resolve(ctx context.Context, cred Credential) (Caller, bool) {
 	if cred.Cookie != "" {
 		if caller, ok := c.session(ctx, cred.Cookie, cred.TouchSession); ok {
 			return caller, true
@@ -87,7 +106,7 @@ func (c *Callers) session(ctx context.Context, tok string, touch bool) (Caller, 
 	}
 	hash := sha256.Sum256([]byte(tok))
 	sess, err := c.Sessions.GetByTokenHash(ctx, hash[:])
-	if err != nil || !sess.IsActive(c.now()) {
+	if err != nil || !sess.IsActiveWithin(c.now(), c.SessionIdleMax) {
 		return Caller{}, false
 	}
 	if touch {
@@ -106,7 +125,11 @@ func (c *Callers) pat(ctx context.Context, tok string) (Caller, bool) {
 		return Caller{}, false
 	}
 	_ = c.PATs.TouchLastUsed(ctx, pat.ID)
-	return Caller{UserID: pat.UserID, Kind: CallerPAT}, true
+	scopes := pat.Scopes
+	if scopes == nil {
+		scopes = []string{} // a scopeless token must never read as unrestricted
+	}
+	return Caller{UserID: pat.UserID, Kind: CallerPAT, Scopes: scopes}, true
 }
 
 // oauth admits API tokens only, and a read-only one only to non-mutating requests.

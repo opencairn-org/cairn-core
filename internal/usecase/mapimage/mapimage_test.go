@@ -88,8 +88,8 @@ func TestLoadRendersOnceAndCaches(t *testing.T) {
 	act := activity()
 
 	data, ok := m.Load(ctx, act, false)
-	if !ok || len(data) == 0 || blobs.objects[CacheKey(act.ID, false)] == nil {
-		t.Fatalf("render: ok=%v cached=%v", ok, blobs.objects[CacheKey(act.ID, false)] != nil)
+	if !ok || len(data) == 0 || blobs.objects[CacheKey(act.ID, false, nil)] == nil {
+		t.Fatalf("render: ok=%v cached=%v", ok, blobs.objects[CacheKey(act.ID, false, nil)] != nil)
 	}
 	if _, ok := m.Load(ctx, act, false); !ok || streams.calls != 1 {
 		t.Fatalf("second load re-rendered: calls=%d", streams.calls)
@@ -110,8 +110,22 @@ func TestLoadRendersOnceAndCaches(t *testing.T) {
 
 func TestCacheKeyAndETag(t *testing.T) {
 	act := activity()
-	if got := CacheKey(act.ID, true); got != "mapimg/"+StyleVersion+"/"+act.ID.String()+"/trimmed.png" {
+	if got := CacheKey(act.ID, true, nil); got != "mapimg/"+StyleVersion+"/"+act.ID.String()+"/trimmed-none.png" {
 		t.Fatalf("key %q", got)
+	}
+	// The trimmed key embeds a zone fingerprint: a different zone set yields a
+	// different key, so a stale, less-redacted snapshot is never reused.
+	zoneA := []domain.PrivacyZone{{Lat: 50, Lng: 10, RadiusM: 200}}
+	zoneB := []domain.PrivacyZone{{Lat: 50, Lng: 10, RadiusM: 400}}
+	kA, kB := CacheKey(act.ID, true, zoneA), CacheKey(act.ID, true, zoneB)
+	if kA == kB || kA == CacheKey(act.ID, true, nil) {
+		t.Fatalf("zone fingerprint not reflected in key: %q %q", kA, kB)
+	}
+	// Order-independent: the same set in any order maps to the same key.
+	two := []domain.PrivacyZone{{Lat: 1, Lng: 2, RadiusM: 3}, {Lat: 4, Lng: 5, RadiusM: 6}}
+	twoRev := []domain.PrivacyZone{{Lat: 4, Lng: 5, RadiusM: 6}, {Lat: 1, Lng: 2, RadiusM: 3}}
+	if CacheKey(act.ID, true, two) != CacheKey(act.ID, true, twoRev) {
+		t.Fatal("zone fingerprint must be order-independent")
 	}
 	if got := ETag(act); got != StyleVersion+"-"+act.PrimaryStreamSourceID.String()[:8]+"-rs" {
 		t.Fatalf("etag %q", got)

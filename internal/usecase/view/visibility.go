@@ -112,15 +112,16 @@ func (v *Visibility) relation(ctx context.Context, viewer, owner domain.UserID) 
 }
 
 // OwnerZones returns the owner's privacy zones for a NON-owner projection, nil
-// for owner reads (an owner always sees their own coordinates) or when the
-// zones cannot be loaded (fail-open on the load, fail-closed on a match).
+// for owner reads (an owner always sees their own coordinates). When the zones
+// cannot be loaded it fails CLOSED: it returns a global masking zone so every
+// coordinate is redacted rather than exposed by a transient database error.
 func (v *Visibility) OwnerZones(ctx context.Context, ownerID domain.UserID, isOwner bool) []domain.PrivacyZone {
 	if isOwner || v.policies == nil {
 		return nil
 	}
 	zones, err := v.policies.ListPrivacyZones(ctx, ownerID)
 	if err != nil {
-		return nil
+		return []domain.PrivacyZone{domain.GlobalPrivacyZone()}
 	}
 	return zones
 }

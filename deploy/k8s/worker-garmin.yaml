@@ -20,6 +20,7 @@ spec:
     metadata:
       labels:
         app: cairn-provider-garmin
+        cairn.dev/nats-client: "true"
     spec:
       containers:
         - name: worker

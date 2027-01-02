@@ -3,8 +3,11 @@
 package fileimport
 
 import (
+	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"time"
@@ -14,6 +17,15 @@ import (
 
 	cairnv1 "github.com/opencairn-org/cairn-core/gen/proto/cairn/v1"
 )
+
+// MaxTrackPoints caps the samples decoded from one file. A 6.9 MiB GPX with
+// 300k points decoded whole needed ~123 MB; without a ceiling a single upload
+// could exhaust the server. 200k points is ~55 h at 1 Hz — well beyond any
+// real activity — so legitimate files are never refused.
+const MaxTrackPoints = 200_000
+
+// ErrTooManyPoints is returned for a file over MaxTrackPoints.
+var ErrTooManyPoints = errors.New("fileimport: file has too many track points")
 
 // Ext returns the lower-cased extension (with dot) of a filename.
 func Ext(filename string) string {
@@ -80,17 +92,6 @@ func numberLegs(legs []Leg) []Leg {
 // GPX
 // ---------------------------------------------------------------------------
 
-type gpxFile struct {
-	XMLName xml.Name `xml:"gpx"`
-	Trk     []struct {
-		Name string `xml:"name"`
-		Type string `xml:"type"`
-		Seg  []struct {
-			Pt []gpxPt `xml:"trkpt"`
-		} `xml:"trkseg"`
-	} `xml:"trk"`
-}
-
 type gpxPt struct {
 	Lat  float64  `xml:"lat,attr"`
 	Lon  float64  `xml:"lon,attr"`
@@ -107,27 +108,102 @@ type gpxPt struct {
 	} `xml:"extensions"`
 }
 
-func parseGPX(raw []byte) ([]Leg, error) {
-	var g gpxFile
-	if err := xml.Unmarshal(raw, &g); err != nil { //nolint:gosec // G709: encoding/xml resolves no external entities; decodes into a fixed struct
-		return nil, fmt.Errorf("gpx: %w", err)
-	}
-	if len(g.Trk) == 0 {
-		return nil, fmt.Errorf("gpx: no tracks")
-	}
+// gpxStream is the streamed contents of a GPX file: the first track's name and
+// type, and the bounded list of track points.
+type gpxStream struct {
+	name, typ string
+	pts       []gpxPt
+}
 
-	var pts []gpxPt
-	for _, trk := range g.Trk {
-		for _, seg := range trk.Seg {
-			pts = append(pts, seg.Pt...)
+func gpxErrf(err error) error {
+	return fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: encoding/xml resolves no external entities
+}
+
+// nextStartElement returns the next XML start element, or done at EOF.
+func nextStartElement(dec *xml.Decoder) (xml.StartElement, bool, error) {
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return xml.StartElement{}, true, nil
+		}
+		if err != nil {
+			return xml.StartElement{}, false, gpxErrf(err)
+		}
+		if se, ok := tok.(xml.StartElement); ok {
+			return se, false, nil
 		}
 	}
-	if len(pts) == 0 {
+}
+
+// gpxTrackMeta records the first track's <name>/<type> (before any point).
+func gpxTrackMeta(dec *xml.Decoder, se *xml.StartElement, s *gpxStream) error {
+	var v string
+	if err := dec.DecodeElement(&v, se); err != nil {
+		return gpxErrf(err)
+	}
+	if se.Name.Local == "name" && s.name == "" {
+		s.name = v
+	}
+	if se.Name.Local == "type" && s.typ == "" {
+		s.typ = v
+	}
+	return nil
+}
+
+// handleGPXElement folds one start element into the stream, enforcing the cap.
+func handleGPXElement(dec *xml.Decoder, se xml.StartElement, s *gpxStream, inTrk *bool) error {
+	switch se.Name.Local {
+	case "trk":
+		*inTrk = true
+	case "trkpt":
+		if len(s.pts) >= MaxTrackPoints {
+			return ErrTooManyPoints
+		}
+		var p gpxPt
+		if err := dec.DecodeElement(&p, &se); err != nil {
+			return gpxErrf(err)
+		}
+		s.pts = append(s.pts, p)
+	case "name", "type":
+		if *inTrk && len(s.pts) == 0 {
+			return gpxTrackMeta(dec, &se, s)
+		}
+	}
+	return nil
+}
+
+// streamGPX walks trkpt elements without building the whole parse tree, so a
+// huge file cannot exhaust memory; it stops at MaxTrackPoints.
+func streamGPX(raw []byte) (gpxStream, error) {
+	dec := xml.NewDecoder(bytes.NewReader(raw))
+	var s gpxStream
+	inTrk := false
+	for {
+		se, done, err := nextStartElement(dec)
+		if err != nil {
+			return gpxStream{}, err
+		}
+		if done {
+			break
+		}
+		if err := handleGPXElement(dec, se, &s, &inTrk); err != nil {
+			return gpxStream{}, err
+		}
+	}
+	return s, nil
+}
+
+func parseGPX(raw []byte) ([]Leg, error) {
+	s, err := streamGPX(raw)
+	if err != nil {
+		return nil, err
+	}
+	if len(s.pts) == 0 {
 		return nil, fmt.Errorf("gpx: no track points")
 	}
 
-	b := newActivityBuilder(g.Trk[0].Name, kindFromLabel(g.Trk[0].Type))
-	for _, p := range pts {
+	b := newActivityBuilder(s.name, kindFromLabel(s.typ))
+	for _, p := range s.pts {
 		t, _ := time.Parse(time.RFC3339, p.Time)
 		var power *int
 		if p.Ext.Power != nil {

@@ -1,6 +1,7 @@
 package fileimport
 
 import (
+	"bytes"
 	"encoding/xml"
 	"fmt"
 	"sort"
@@ -79,6 +80,11 @@ type tcxPt struct {
 }
 
 func parseTCX(raw []byte) ([]Leg, error) {
+	// Refuse an oversized file before decoding it whole into memory; a cheap
+	// byte count of the trackpoint tag bounds the allocation xml.Unmarshal does.
+	if bytes.Count(raw, []byte("<Trackpoint")) > MaxTrackPoints {
+		return nil, ErrTooManyPoints
+	}
 	var x tcxFile
 	if err := xml.Unmarshal(raw, &x); err != nil { //nolint:gosec // G709: encoding/xml resolves no external entities; decodes into a fixed struct
 		return nil, fmt.Errorf("tcx: %w", err)

@@ -24,8 +24,8 @@ func setBaseEnv(t *testing.T) {
 	t.Helper()
 	for k, v := range map[string]string{
 		"CAIRN_DATABASE_URL":               "postgres://u:p@localhost/cairn",
-		"CAIRN_AUTH_SESSION_SECRET":        "secret",
-		"CAIRN_AUTH_MASTER_ENCRYPTION_KEY": "key",
+		"CAIRN_AUTH_SESSION_SECRET":        "unit-test-session-secret-fixture-aaaaaaaa",
+		"CAIRN_AUTH_MASTER_ENCRYPTION_KEY": "unit-test-master-encryption-fixture-bbbbbbbb",
 		"CAIRN_LOG_LEVEL":                  "debug",
 		"CAIRN_LOG_FORMAT":                 "text",
 		"CAIRN_EMAIL_ADAPTER":              "none",
@@ -33,7 +33,6 @@ func setBaseEnv(t *testing.T) {
 		"CAIRN_DATABASE_MIN_CONNS":         "1",
 		"CAIRN_HTTP_TLS_CERT_FILE":         "",
 		"CAIRN_HTTP_TLS_KEY_FILE":          "",
-		"CAIRN_HTTP_CORS_ALLOWED_ORIGINS":  "https://a.example,https://b.example",
 		"CAIRN_GEOCODER_MIN_INTERVAL":      "250ms",
 		"CAIRN_STORAGE_DRIVER":             "none",
 	} {
@@ -53,13 +52,10 @@ func TestLoadSuccess(t *testing.T) {
 	if cfg.Log.Level != "debug" || cfg.Log.Format != "text" {
 		t.Errorf("log = %+v", cfg.Log)
 	}
-	if !slices.Equal(cfg.HTTP.CORSAllowedOrigins, []string{"https://a.example", "https://b.example"}) {
-		t.Errorf("cors = %v", cfg.HTTP.CORSAllowedOrigins)
-	}
 	if cfg.Geocoder.MinInterval != 250*time.Millisecond {
 		t.Errorf("geocoder interval = %v", cfg.Geocoder.MinInterval)
 	}
-	if cfg.Auth.SessionSecret != "secret" || cfg.Auth.MasterEncryptionKey != "key" {
+	if cfg.Auth.SessionSecret != "unit-test-session-secret-fixture-aaaaaaaa" || cfg.Auth.MasterEncryptionKey != "unit-test-master-encryption-fixture-bbbbbbbb" {
 		t.Errorf("auth = %+v", cfg.Auth)
 	}
 }
@@ -165,6 +161,8 @@ func TestEnvVars(t *testing.T) {
 
 func validConfig() Config {
 	var c Config
+	c.Auth.SessionSecret = "unit-test-session-secret-fixture-aaaaaaaa"
+	c.Auth.MasterEncryptionKey = "unit-test-master-encryption-fixture-bbbbbbbb"
 	c.Log.Level = "info"
 	c.Log.Format = "json"
 	c.Email.Adapter = "none"
@@ -205,6 +203,8 @@ func TestValidate(t *testing.T) {
 		{"s3 without credentials", func(c *Config) { c.Storage.Driver = "s3" }, "STORAGE_DRIVER=none"},
 		{"s3 with only key id", func(c *Config) { c.Storage.Driver, c.Storage.AccessKeyID = "s3", "id" }, "STORAGE_SECRET_ACCESS_KEY"},
 		{"bad driver", func(c *Config) { c.Storage.Driver = "fs" }, "STORAGE_DRIVER must be s3|none"},
+		{"short session secret", func(c *Config) { c.Auth.SessionSecret = "short" }, "AUTH_SESSION_SECRET is too short"},
+		{"placeholder master key", func(c *Config) { c.Auth.MasterEncryptionKey = "changeme-changeme-changeme-changeme" }, "looks like a placeholder"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

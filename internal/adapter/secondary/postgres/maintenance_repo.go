@@ -126,6 +126,19 @@ func (r *MaintenanceRepo) HardDeleteActivity(ctx context.Context, id domain.Acti
 	if err != nil {
 		return nil, fmt.Errorf("scan blob keys: %w", err)
 	}
+	// Collect the source ids before the cascade drops activity_sources: their
+	// stream samples live in activity_streams, which has no FK and so does not
+	// cascade (it is a TimescaleDB hypertable). Without this, GPS/heart-rate
+	// samples — and their downsampled copies in the continuous aggregates —
+	// survive a permanent delete.
+	srcRows, err := tx.Query(ctx, `SELECT id FROM activity_sources WHERE activity_id = $1`, id.UUID())
+	if err != nil {
+		return nil, fmt.Errorf("collect source ids: %w", err)
+	}
+	sourceIDs, err := pgx.CollectRows(srcRows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, fmt.Errorf("scan source ids: %w", err)
+	}
 	tag, err := tx.Exec(ctx, `DELETE FROM activities WHERE id = $1 AND deleted_at IS NOT NULL`, id.UUID())
 	if err != nil {
 		return nil, fmt.Errorf("hard delete activity: %w", err)
@@ -133,8 +146,25 @@ func (r *MaintenanceRepo) HardDeleteActivity(ctx context.Context, id domain.Acti
 	if tag.RowsAffected() == 0 {
 		return nil, nil
 	}
+	var minTS, maxTS *time.Time
+	if len(sourceIDs) > 0 {
+		if err := tx.QueryRow(ctx,
+			`SELECT min(ts), max(ts) FROM activity_streams WHERE activity_source_id = ANY($1)`,
+			sourceIDs).Scan(&minTS, &maxTS); err != nil {
+			return nil, fmt.Errorf("stream window: %w", err)
+		}
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM activity_streams WHERE activity_source_id = ANY($1)`, sourceIDs); err != nil {
+			return nil, fmt.Errorf("delete streams: %w", err)
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("commit: %w", err)
+	}
+	// Purge the GPS-bearing continuous-aggregate buckets for the deleted window
+	// (autocommit; cannot run inside the transaction above).
+	if err := refreshStreamAggregates(ctx, r.pool, minTS, maxTS); err != nil {
+		return keys, fmt.Errorf("purge stream aggregates: %w", err)
 	}
 	return keys, nil
 }

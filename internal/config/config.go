@@ -19,6 +19,7 @@ package config
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"os"
 	"reflect"
@@ -105,9 +106,10 @@ type HTTPConfig struct {
 	TLSCertFile string `env:"TLS_CERT_FILE"`
 	TLSKeyFile  string `env:"TLS_KEY_FILE"`
 
-	// CORSAllowedOrigins is consulted by the Connect-RPC middleware.
-	// Empty list = same-origin only.
-	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS"`
+	// MetricsToken, when set, requires GET /metrics to present
+	// `Authorization: Bearer <token>`. Empty (the default) leaves the
+	// Prometheus endpoint open, for a trusted network or a scrape proxy.
+	MetricsToken string `env:"METRICS_TOKEN"`
 
 	// PublicBaseURL is the externally-visible URL the OIDC redirect
 	// callback uses. Defaults to "http://localhost:8080" for dev; in
@@ -182,6 +184,13 @@ type NATSConfig struct {
 	// WorkerAccount is the nats.conf account admitted workers are placed in;
 	// it must be the account core itself connects to. Required with AuthCallout.
 	WorkerAccount string `env:"WORKER_ACCOUNT"`
+
+	// WebhookStreamMaxBytes caps the on-disk size of the inbound-webhook
+	// JetStream stream. That stream accepts unauthenticated POST bodies, so a
+	// flood to a valid-format worker key could otherwise fill the JetStream
+	// disk and stall all syncing. At the cap JetStream discards the oldest
+	// unprocessed messages. Default 256 MiB; 0 disables the cap.
+	WebhookStreamMaxBytes int64 `env:"WEBHOOK_STREAM_MAX_BYTES, default=268435456"`
 }
 
 // StorageConfig points at the S3-compatible object store. Defaults assume
@@ -306,6 +315,11 @@ type AuthConfig struct {
 	OAuthRefreshTokenTTL time.Duration `env:"OAUTH_REFRESH_TOKEN_TTL, default=2160h"` // 90 days gitleaks:allow
 	OAuthAuthCodeTTL     time.Duration `env:"OAUTH_AUTH_CODE_TTL, default=5m"`
 	OAuthAllowDynamicReg bool          `env:"OAUTH_ALLOW_DYNAMIC_REGISTRATION, default=true"`
+	// OAuthRegistrationToken, when set, is the initial access token (RFC 7591
+	// §3) a headless client presents to register without a user session.
+	// Dynamic registration always requires EITHER a logged-in caller OR this
+	// token — it is never anonymous.
+	OAuthRegistrationToken string `env:"OAUTH_REGISTRATION_TOKEN"`
 	// Device authorization (RFC 8628): how long a code pair stays valid and
 	// how often a device may poll the token endpoint.
 	OAuthDeviceCodeTTL      time.Duration `env:"OAUTH_DEVICE_CODE_TTL, default=10m"`
@@ -500,6 +514,13 @@ func (c *Config) Validate() error {
 			c.Database.MaxConns, c.Database.MinConns)
 	}
 
+	if err := validateSecret("AUTH_SESSION_SECRET", c.Auth.SessionSecret); err != nil {
+		return err
+	}
+	if err := validateSecret("AUTH_MASTER_ENCRYPTION_KEY", c.Auth.MasterEncryptionKey); err != nil {
+		return err
+	}
+
 	return c.Storage.validate()
 }
 
@@ -514,6 +535,31 @@ func (s StorageConfig) validate() error {
 	case "none":
 	default:
 		return fmt.Errorf("STORAGE_DRIVER must be s3|none, got %q", s.Driver)
+	}
+	return nil
+}
+
+// minSecretBytes is the entropy floor for the signing and encryption secrets:
+// 32 random bytes (base64, which gen-secrets produces).
+const minSecretBytes = 32
+
+// validateSecret rejects an empty, too-short or obviously placeholder secret at
+// startup, so a weak key never reaches production unnoticed.
+func validateSecret(name, v string) error {
+	decoded := len(v)
+	if b, err := base64.StdEncoding.DecodeString(v); err == nil {
+		decoded = len(b)
+	} else if b, err := base64.RawURLEncoding.DecodeString(v); err == nil {
+		decoded = len(b)
+	}
+	if len(v) < minSecretBytes && decoded < minSecretBytes {
+		return fmt.Errorf("%s is too short: use at least %d random bytes (run `cairn gen-secrets`)", name, minSecretBytes)
+	}
+	low := strings.ToLower(v)
+	for _, bad := range []string{"changeme", "change-me", "placeholder", "example", "insecure", "your-secret", "your_secret", "secret-key", "todo"} {
+		if strings.Contains(low, bad) {
+			return fmt.Errorf("%s looks like a placeholder (contains %q); set a real random value (run `cairn gen-secrets`)", name, bad)
+		}
 	}
 	return nil
 }

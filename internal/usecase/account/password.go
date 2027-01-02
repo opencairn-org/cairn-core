@@ -22,6 +22,7 @@ type Passwords struct {
 	Hasher   PasswordHasher
 	Tokens   port.AuthTokenRepo
 	Sessions port.SessionRepo
+	PATs     port.PATRepo // optional: reset revokes personal access tokens too
 	Mail     port.EmailSender
 	// ResetLink turns a reset code into the absolute URL the mail carries.
 	ResetLink func(code string) string
@@ -130,6 +131,20 @@ func (p *Passwords) ConfirmReset(ctx context.Context, code, next string) (domain
 	}
 	if err := p.Sessions.RevokeAllForUser(ctx, userID); err != nil {
 		return domain.UserID{}, internalErr("revoke sessions", err)
+	}
+	// A reset implies the account may have been compromised: cut every personal
+	// access token too, so a token an attacker minted does not outlive the
+	// password it was created under.
+	if p.PATs != nil {
+		pats, err := p.PATs.ListForUser(ctx, userID)
+		if err != nil {
+			return domain.UserID{}, internalErr("list pats", err)
+		}
+		for _, pat := range pats {
+			if err := p.PATs.Revoke(ctx, userID, pat.ID); err != nil {
+				return domain.UserID{}, internalErr("revoke pat", err)
+			}
+		}
 	}
 	return userID, nil
 }

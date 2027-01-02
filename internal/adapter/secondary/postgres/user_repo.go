@@ -425,13 +425,50 @@ func (r *UserRepo) SetMustChangePassword(ctx context.Context, id domain.UserID, 
 }
 
 func (r *UserRepo) HardDeleteUser(ctx context.Context, id domain.UserID) error {
-	db := dbtx(ctx, r.pool)
-	tag, err := db.Exec(ctx, `DELETE FROM users WHERE id = $1`, id.UUID())
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// The user's stream samples live in activity_streams, which has no FK to
+	// activity_sources (a TimescaleDB hypertable) and so does not cascade when
+	// the user row is deleted. Collect the source ids first, then delete the
+	// raw samples inside this transaction and purge the GPS-bearing continuous
+	// aggregates after it commits — otherwise the routes survive the delete.
+	srcRows, err := tx.Query(ctx,
+		`SELECT s.id FROM activity_sources s JOIN activities a ON a.id = s.activity_id WHERE a.user_id = $1`,
+		id.UUID())
+	if err != nil {
+		return fmt.Errorf("collect source ids: %w", err)
+	}
+	sourceIDs, err := pgx.CollectRows(srcRows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return fmt.Errorf("scan source ids: %w", err)
+	}
+	var minTS, maxTS *time.Time
+	if len(sourceIDs) > 0 {
+		if err := tx.QueryRow(ctx,
+			`SELECT min(ts), max(ts) FROM activity_streams WHERE activity_source_id = ANY($1)`,
+			sourceIDs).Scan(&minTS, &maxTS); err != nil {
+			return fmt.Errorf("stream window: %w", err)
+		}
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM activity_streams WHERE activity_source_id = ANY($1)`, sourceIDs); err != nil {
+			return fmt.Errorf("delete streams: %w", err)
+		}
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, id.UUID())
 	if err != nil {
 		return fmt.Errorf("hard delete user: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("hard delete user %s: %w", id, domain.ErrNotFound)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	if err := refreshStreamAggregates(ctx, r.pool, minTS, maxTS); err != nil {
+		return fmt.Errorf("purge stream aggregates: %w", err)
 	}
 	return nil
 }

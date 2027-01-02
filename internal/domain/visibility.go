@@ -201,6 +201,14 @@ func (z PrivacyZone) Contains(lat, lng float64) bool {
 	return haversineMeters(z.Lat, z.Lng, lat, lng) <= z.RadiusM
 }
 
+// GlobalPrivacyZone masks every coordinate on Earth (its radius exceeds the
+// maximum great-circle distance). It is the fail-closed fallback used when a
+// viewer's real privacy zones cannot be loaded, so a transient error redacts
+// all locations instead of exposing them.
+func GlobalPrivacyZone() PrivacyZone {
+	return PrivacyZone{RadiusM: 4 * EarthRadiusMeters}
+}
+
 // PointInAnyZone reports whether a point falls inside any of the zones.
 func PointInAnyZone(zones []PrivacyZone, lat, lng float64) bool {
 	for _, z := range zones {

@@ -94,11 +94,36 @@ spec:
         name: data
       spec:
         accessModes: ["ReadWriteOnce"]
-        # Explicit class: the cluster has no default StorageClass, so an
-        # unqualified claim stays Pending — which is why prod had drifted to an
-        # emptyDir and lost all JetStream state on every pod reschedule. Single-
-        # replica encrypted Retain matches this single-instance control-plane store.
-        storageClassName: longhorn-db-single-encrypted
+        # Set this to one of YOUR cluster's StorageClasses. Left unset it uses
+        # the default class; on a cluster with no default class the claim stays
+        # Pending (do NOT fall back to an emptyDir — JetStream loses all state on
+        # every reschedule). A single-replica, encrypted, Retain class suits this
+        # single-instance control-plane store.
+        # storageClassName: your-storage-class
         resources:
           requests:
             storage: 5Gi
+---
+# Restrict the job bus: NATS runs without auth on the private network, so fence
+# it off at the network layer. Only pods that carry cairn.dev/nats-client=true
+# (core + the provider workers) may reach the client port; nothing else in the
+# cluster can. Kubelet health probes to 8222 originate from the node and are not
+# governed by this policy on the common CNIs (Calico, Cilium).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nats
+  namespace: cairn
+spec:
+  podSelector:
+    matchLabels:
+      app: nats
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              cairn.dev/nats-client: "true"
+      ports:
+        - protocol: TCP
+          port: 4222

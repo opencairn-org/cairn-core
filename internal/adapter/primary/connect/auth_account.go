@@ -194,11 +194,13 @@ func (s *AuthServer) RequestPasswordReset(ctx context.Context, req *v1.RequestPa
 	if s.Passwords == nil {
 		return &v1.RequestPasswordResetResponse{}, nil
 	}
-	attempted, err := s.Passwords.RequestReset(ctx, req.GetEmail())
-	if err != nil && s.Log != nil {
+	if _, err := s.Passwords.RequestReset(ctx, req.GetEmail()); err != nil && s.Log != nil {
 		s.Log.Warn("password reset mail", "error", err) // never surfaced: anti-enumeration
 	}
-	return &v1.RequestPasswordResetResponse{EmailDispatchAttempted: attempted}, nil
+	// Always report the same outcome: whether a mail was actually dispatched
+	// (i.e. whether the address belongs to an account) must not leak, or the
+	// response becomes an account-enumeration oracle.
+	return &v1.RequestPasswordResetResponse{EmailDispatchAttempted: true}, nil
 }
 
 func (s *AuthServer) ConfirmPasswordReset(ctx context.Context, req *v1.ConfirmPasswordResetRequest) (*v1.ConfirmPasswordResetResponse, error) {

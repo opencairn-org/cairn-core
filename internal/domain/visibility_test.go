@@ -145,3 +145,13 @@ func TestPointInAnyZone(t *testing.T) {
 		t.Error("nil zones must never match")
 	}
 }
+
+func TestGlobalPrivacyZoneMasksEverything(t *testing.T) {
+	z := GlobalPrivacyZone()
+	points := [][2]float64{{0, 0}, {89.9, 179.9}, {-89.9, -179.9}, {52.5, 13.4}, {-33.9, 151.2}}
+	for _, p := range points {
+		if !z.Contains(p[0], p[1]) {
+			t.Errorf("global zone must contain (%v,%v)", p[0], p[1])
+		}
+	}
+}

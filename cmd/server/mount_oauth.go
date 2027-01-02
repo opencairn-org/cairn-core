@@ -46,7 +46,8 @@ func mountRestOAuthServer(mux *http.ServeMux, app *App, logger *slog.Logger, bas
 	h := &rest.OAuthServerHandlers{
 		Auth: restAuth(app), Server: oauthServerUseCase(app, auth, baseURL), Devices: app.DeviceAuthorizations, Log: logger,
 		BaseURL: strings.TrimRight(baseURL, "/"), DynamicRegistration: auth.OAuthAllowDynamicReg,
-		DeviceLimit: limiter.allow,
+		RegistrationToken: auth.OAuthRegistrationToken,
+		DeviceLimit:       limiter.allow,
 	}
 	h.Mount(mux)
 	logger.Info("oauth authorization server mounted",

@@ -73,7 +73,11 @@ func (f *fakeRepo) FindAccessToken(_ context.Context, h []byte) (domain.OAuthAcc
 	return t, nil
 }
 func (f *fakeRepo) RevokeAccessToken(_ context.Context, h []byte) error {
-	delete(f.access, string(h))
+	if t, ok := f.access[string(h)]; ok {
+		now := time.Now()
+		t.RevokedAt = &now
+		f.access[string(h)] = t
+	}
 	return nil
 }
 func (f *fakeRepo) CreateRefreshToken(_ context.Context, t domain.OAuthRefreshToken, h []byte) error {
@@ -88,7 +92,39 @@ func (f *fakeRepo) FindRefreshToken(_ context.Context, h []byte) (domain.OAuthRe
 	return t, nil
 }
 func (f *fakeRepo) RevokeRefreshToken(_ context.Context, h []byte) error {
-	delete(f.refresh, string(h))
+	if t, ok := f.refresh[string(h)]; ok {
+		now := time.Now()
+		t.RevokedAt = &now
+		f.refresh[string(h)] = t
+	}
+	return nil
+}
+
+func (f *fakeRepo) ConsumeRefreshToken(_ context.Context, h []byte) (bool, error) {
+	t, ok := f.refresh[string(h)]
+	if !ok || t.RevokedAt != nil {
+		return false, nil
+	}
+	now := time.Now()
+	t.RevokedAt = &now
+	f.refresh[string(h)] = t
+	return true, nil
+}
+
+func (f *fakeRepo) RevokeTokensForUserClient(_ context.Context, clientID string, userID domain.UserID) error {
+	now := time.Now()
+	for k, t := range f.access {
+		if t.ClientID == clientID && t.UserID == userID && t.RevokedAt == nil {
+			t.RevokedAt = &now
+			f.access[k] = t
+		}
+	}
+	for k, t := range f.refresh {
+		if t.ClientID == clientID && t.UserID == userID && t.RevokedAt == nil {
+			t.RevokedAt = &now
+			f.refresh[k] = t
+		}
+	}
 	return nil
 }
 
@@ -288,5 +324,33 @@ func TestAppendQuery(t *testing.T) {
 	got := AppendQuery("https://app.example/cb?keep=1", map[string]string{"code": "c", "state": "", "error": "e r"})
 	if got != "https://app.example/cb?code=c&error=e+r&keep=1" {
 		t.Errorf("AppendQuery = %q", got)
+	}
+}
+
+// Reusing a rotated (spent) refresh token is refused and ends the whole token
+// family, so a stolen token cannot be traded for a fresh valid pair.
+func TestRefreshReuseEndsFamily(t *testing.T) {
+	ctx := context.Background()
+	s := newServer(newFakeRepo(app))
+	user := domain.UserID(uuid.New())
+	creds := ClientCredentials{ID: app.ClientID}
+
+	g1, err := s.issue(ctx, app.ClientID, user, "activities:read", domain.OAuthAudienceAPI)
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	g2, err := s.Refresh(ctx, creds, g1.RefreshToken, "", nil)
+	if err != nil {
+		t.Fatalf("first rotation: %v", err)
+	}
+	if _, err := s.Refresh(ctx, creds, g1.RefreshToken, "", nil); protoCode(err) != "invalid_grant" {
+		t.Fatalf("reuse of spent token not rejected: %v", err)
+	}
+	// The family is dead: g2's pair no longer works.
+	if _, ok := s.AccessToken(ctx, g2.AccessToken, domain.OAuthAudienceAPI); ok {
+		t.Fatal("family access token still valid after reuse")
+	}
+	if _, err := s.Refresh(ctx, creds, g2.RefreshToken, "", nil); protoCode(err) != "invalid_grant" {
+		t.Fatalf("family refresh token still valid after reuse: %v", err)
 	}
 }

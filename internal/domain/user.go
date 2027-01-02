@@ -116,6 +116,13 @@ func (s UserStatus) Valid() bool {
 	return false
 }
 
+// Disabled reports whether an account may no longer authenticate: a suspended
+// or soft-deleted user. Existing sessions, PATs and OAuth tokens are rejected
+// while the account is in one of these states (see auth.Callers.Authenticate).
+func (s UserStatus) Disabled() bool {
+	return s == UserStatusSuspended || s == UserStatusDeleted
+}
+
 // userStatusTransitions lists the allowed next states; deleted is terminal
 // (hard delete removes the row and is not a transition).
 var userStatusTransitions = map[UserStatus][]UserStatus{

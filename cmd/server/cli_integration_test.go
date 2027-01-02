@@ -38,8 +38,8 @@ func TestCLI_MigrateRotateServe(t *testing.T) {
 	for k, v := range map[string]string{
 		"CAIRN_DATABASE_URL":                      dsn,
 		"CAIRN_DATABASE_AUTO_MIGRATE":             "true",
-		"CAIRN_AUTH_SESSION_SECRET":               "itest-session-secret",
-		"CAIRN_AUTH_MASTER_ENCRYPTION_KEY":        "itest-master-encryption-key",
+		"CAIRN_AUTH_SESSION_SECRET":               "itest-session-secret-padding-0123456789abcdef",
+		"CAIRN_AUTH_MASTER_ENCRYPTION_KEY":        "itest-master-encryption-key-padding-0123456789",
 		"CAIRN_GEOCODER_ENABLED":                  "false",
 		"CAIRN_FEDERATION_ENABLED":                "true",
 		"CAIRN_EMAIL_ADAPTER":                     "none",
@@ -67,13 +67,13 @@ func TestCLI_MigrateRotateServe(t *testing.T) {
 		{"migrate", "up"},
 		{"migrate", "up"},
 		{"rotate-key", "--dry-run"},
-		{"rotate-key", "--new-key", "itest-rotated-master-key"},
+		{"rotate-key", "--new-key", "itest-rotated-master-key-padding-0123456789"},
 	} {
 		if err := runCLI(ctx, args...); err != nil {
 			t.Fatalf("cairn %v: %v", args, err)
 		}
 	}
-	t.Setenv("CAIRN_AUTH_MASTER_ENCRYPTION_KEY", "itest-rotated-master-key")
+	t.Setenv("CAIRN_AUTH_MASTER_ENCRYPTION_KEY", "itest-rotated-master-key-padding-0123456789")
 	for _, args := range [][]string{
 		{"migrate", "down"},
 		{"migrate", "down-to", "x", "--force"},

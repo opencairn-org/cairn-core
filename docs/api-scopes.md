@@ -1,9 +1,10 @@
 # API scopes
 
-OAuth 2.1 access tokens (`cairn_at_*`) carry a space-separated scope set. Cookie
-sessions and personal access tokens are not scoped: they carry the user's full
-access. This page is the contract for scoped tokens; every `rpc` in
-`api/proto/cairn/v1` repeats its line as a `// Scope:` comment.
+OAuth 2.1 access tokens (`cairn_at_*`) and personal access tokens (`cairn_pat_*`)
+carry a space-separated scope set and are held to it on **both** Connect and
+REST. Cookie sessions are not scoped: they carry the user's full access. This
+page is the contract for scoped tokens; every `rpc` in `api/proto/cairn/v1`
+repeats its line as a `// Scope:` comment.
 
 ## Catalog
 
@@ -53,10 +54,16 @@ A service without a family is closed to OAuth tokens until it gets one.
 
 ## REST (`/api/*`)
 
-REST handlers only distinguish read from write for OAuth tokens: a token with
-no `:write` scope may use `GET`/`HEAD` only; any `:write` scope unlocks the
-mutating methods. Family checks apply to Connect only. Cookie sessions and PATs
-are unrestricted on both surfaces.
+REST enforces the same families as Connect (`internal/adapter/primary/rest/authz.go`,
+checked for every route by `authz_test.go`). A cookie session has full access.
+An OAuth or personal access token needs the route's family scope for the
+request's method — `family:read` for `GET`/`HEAD`, `family:write` for a mutation
+— and is **refused entirely** on the sensitive routes, which are cookie-session
+only: `/api/sessions`, `/api/identities`, `/api/oauth/apps`, `/api/pats`,
+`/api/passkeys`, `/auth/password/change` and all of `/api/admin/*`. (Before
+v0.8.2, any `:write` scope unlocked every REST mutation and PATs were
+unrestricted — a token granted one family could act across all of them and
+reach the sensitive routes.)
 
 ## MCP tools
 

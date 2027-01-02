@@ -11,6 +11,10 @@ metadata:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     # Activity streams + FIT/GPX uploads can be large; lift the body cap.
     nginx.ingress.kubernetes.io/proxy-body-size: "64m"
+    # /metrics is operator-internal (scrape it in-cluster on the pod port).
+    # Never expose it publicly; also gate it with CAIRN_HTTP_METRICS_TOKEN.
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      location = /metrics { return 404; }
 spec:
   ingressClassName: nginx
   tls:
