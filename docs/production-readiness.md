@@ -23,6 +23,13 @@ validation, not architectural.
     key encrypts all secrets-at-rest: OAuth tokens, webhook signing secrets,
     NATS account key — losing it means re-entering them all). OIDC client
     secrets are NOT stored: they come from `CAIRN_OIDC_*` env at runtime.
+    Since v0.8.2 the server **refuses to start** if either is empty, under 32
+    bytes, or a recognisable placeholder (`changeme`, `example`, …) — the
+    example Kubernetes `CHANGE_ME_*` values will not boot.
+  - `cairn rotate-key` re-encrypts every at-rest secret (oauth tokens,
+    connection secrets, signing seeds, **webhook secrets and federation private
+    keys** — the last two since v0.8.2); run a dry run first and do not retire
+    the previous key until it reports zero failures.
 - [ ] **No dev admin surface** — the legacy token-gated `/admin/*` smoketest
       layer has been **removed from the binary**. Operator actions live on the
       admin-session-gated `/api/admin/*` surface (NATS key bootstrap/rotate,
@@ -30,8 +37,12 @@ validation, not architectural.
 - [ ] **TLS / proxy** — terminate TLS at a reverse proxy; set
       `CAIRN_HTTP_PUBLIC_BASE_URL` to the public https origin (drives OIDC
       redirect URIs, webhook callback URLs, password-reset + share links).
-      Confirm `X-Forwarded-*` is set and `CAIRN_INSTANCE_TRUSTED_PROXIES` lists
-      the proxy so per-IP rate limiting keys on the real client.
+      Confirm `X-Forwarded-*` is set and set `CAIRN_INSTANCE_TRUSTED_PROXIES`
+      to the proxy's address/CIDR. Since v0.8.2 this is **required** behind a
+      proxy: forwarded headers are trusted only from a listed peer, so without
+      it every client is bucketed under the proxy's IP (and a client cannot
+      spoof `X-Forwarded-For` to dodge the rate/login limits or forge the
+      audited address).
 - [ ] **CSP** — shipped by the app, not the proxy (since v0.8.2). The SPA
       carries its own tailored, hash-based Content-Security-Policy in the built
       HTML, and the Go server sets a strict `default-src 'none'` CSP on backend
@@ -49,6 +60,11 @@ validation, not architectural.
       `CAIRN_NATS_AUTH_CALLOUT=true` + `CAIRN_NATS_WORKER_ACCOUNT=CAIRN` on
       core, and onboard workers via enrollment tokens (not the dev anonymous
       path). See `docs/architecture.md` §4.5.
+- [ ] **OAuth dynamic client registration** — `POST /oauth/register` is no
+      longer anonymous (since v0.8.2): a caller needs a logged-in session/PAT or
+      the operator initial access token `CAIRN_OAUTH_REGISTRATION_TOKEN`. Set
+      that token only if headless/MCP clients must self-register; otherwise
+      leave it unset and register through the UI.
 
 ## Migrate-on-deploy
 
@@ -104,10 +120,14 @@ with `CAIRN_AUTH_MASTER_ENCRYPTION_KEY` (AAD-bound to the row). Back it up
 
 - **Liveness**: `GET /healthz` (cheap; the container healthcheck).
 - **Readiness**: `GET /readyz` — checks Postgres + (when wired) NATS + S3;
-  returns 503 + the failing dependency. Route traffic on this.
-- **Metrics**: `GET /metrics` (Prometheus). Internal-only — not exposed on the
-  public origin. `cairn_http_*` request counters/histograms (path-normalised),
-  `go_*`/`process_*`, `cairn_build_info`.
+  returns 503 with a generic per-dependency status (the cause is logged, not
+  echoed). Route traffic on this.
+- **Metrics**: `GET /metrics` (Prometheus). Internal-only — scrape it in-cluster
+  on the pod port, do **not** route it from the public ingress (the shipped
+  ingress returns 404 for `/metrics`). Optionally gate it with a bearer token
+  via `CAIRN_HTTP_METRICS_TOKEN`. `cairn_http_*` request counters/histograms
+  (path-normalised), `go_*`/`process_*`, `cairn_build_info`. `/readyz` reports a
+  generic per-dependency status; the underlying error is logged, not returned.
 - **DLQ**: jobs that exhaust redelivery are captured in `dead_lettered_jobs`;
   inspect/replay via `/api/admin/dlq`. Alert on a growing DLQ.
 
