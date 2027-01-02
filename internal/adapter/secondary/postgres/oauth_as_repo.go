@@ -184,6 +184,29 @@ func (r *OAuthServerRepo) RevokeRefreshToken(ctx context.Context, tokenHash []by
 	return err
 }
 
+func (r *OAuthServerRepo) ConsumeRefreshToken(ctx context.Context, tokenHash []byte) (bool, error) {
+	ct, err := r.pool.Exec(ctx,
+		`UPDATE oauth_refresh_tokens SET revoked_at = now() WHERE token_hash = $1 AND revoked_at IS NULL`, tokenHash)
+	if err != nil {
+		return false, err
+	}
+	return ct.RowsAffected() == 1, nil
+}
+
+func (r *OAuthServerRepo) RevokeTokensForUserClient(ctx context.Context, clientID string, userID domain.UserID) error {
+	if _, err := r.pool.Exec(ctx,
+		`UPDATE oauth_access_tokens SET revoked_at = now() WHERE client_id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+		clientID, userID.UUID()); err != nil {
+		return fmt.Errorf("revoke access tokens: %w", err)
+	}
+	if _, err := r.pool.Exec(ctx,
+		`UPDATE oauth_refresh_tokens SET revoked_at = now() WHERE client_id = $1 AND user_id = $2 AND revoked_at IS NULL`,
+		clientID, userID.UUID()); err != nil {
+		return fmt.Errorf("revoke refresh tokens: %w", err)
+	}
+	return nil
+}
+
 // ---- authorized apps ----
 
 func (r *OAuthServerRepo) ListGrantsForUser(ctx context.Context, userID domain.UserID, now time.Time) ([]domain.OAuthGrant, error) {

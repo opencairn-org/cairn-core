@@ -34,6 +34,14 @@ type OAuthTokenStore interface {
 	CreateRefreshToken(ctx context.Context, t domain.OAuthRefreshToken, tokenHash []byte) error
 	FindRefreshToken(ctx context.Context, tokenHash []byte) (domain.OAuthRefreshToken, error)
 	RevokeRefreshToken(ctx context.Context, tokenHash []byte) error
+	// ConsumeRefreshToken atomically revokes a currently-valid refresh token,
+	// reporting whether it did. false means the token was already revoked,
+	// expired or absent — the signal that rotation lost a race or the token is
+	// being reused. It makes refresh-token rotation safe under concurrency.
+	ConsumeRefreshToken(ctx context.Context, tokenHash []byte) (bool, error)
+	// RevokeTokensForUserClient revokes every access and refresh token a user
+	// holds for one client, ending a token family when reuse is detected.
+	RevokeTokensForUserClient(ctx context.Context, clientID string, userID domain.UserID) error
 }
 
 // OAuthGrantStore lists and revokes a user's authorized apps.
