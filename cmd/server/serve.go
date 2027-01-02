@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,7 +106,7 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	secureCookiesAlways = strings.HasPrefix(strings.ToLower(cfg.HTTP.PublicBaseURL), "https://")
 	serveMountCore(ctx, mux, app, pool, cfg, logger)
 	serveMountFeatures(mux, app, cfg, logger)
-	serveMountPlatform(mux, app, logger)
+	serveMountPlatform(mux, app, cfg, logger)
 	// REST scope guard: cookie sessions keep full authority; OAuth/PAT tokens
 	// are held to each route's scope (internal/adapter/primary/rest/authz.go).
 	srv := serveNewHTTPServer(ctx, cfg, restAuth(app).GuardScopes(mux))
@@ -174,7 +175,25 @@ func serveBootstrapAdmin(ctx context.Context, app *App, cfg *config.Config, logg
 }
 
 // serveReadyzHandler reports whether every wired dependency is reachable.
-func serveReadyzHandler(pool *pgxpool.Pool, app *App) http.HandlerFunc {
+// metricsAuth gates the Prometheus endpoint on a bearer token when one is
+// configured; an empty token leaves it open (trusted network / scrape proxy).
+func metricsAuth(token string, next http.Handler) http.Handler {
+	if token == "" {
+		return next
+	}
+	want := []byte(token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(got), want) != 1 {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func serveReadyzHandler(pool *pgxpool.Pool, app *App, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Ready means: every wired dependency is reachable. Orchestrators route
 		// traffic on this, so a half-up instance (DB ok but NATS/S3 down) must
@@ -182,7 +201,7 @@ func serveReadyzHandler(pool *pgxpool.Pool, app *App) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 		defer cancel()
 
-		checks, ok := serveReadyzChecks(ctx, pool, app)
+		checks, ok := serveReadyzChecks(ctx, pool, app, logger)
 
 		status := http.StatusOK
 		if !ok {
@@ -193,11 +212,14 @@ func serveReadyzHandler(pool *pgxpool.Pool, app *App) http.HandlerFunc {
 }
 
 // serveReadyzChecks probes postgres plus NATS/S3 when wired.
-func serveReadyzChecks(ctx context.Context, pool *pgxpool.Pool, app *App) (map[string]string, bool) {
+func serveReadyzChecks(ctx context.Context, pool *pgxpool.Pool, app *App, logger *slog.Logger) (map[string]string, bool) {
 	checks := map[string]string{}
 	ok := true
 	fail := func(name string, err error) {
-		checks[name] = "error: " + err.Error()
+		// Log the cause; the unauthenticated body carries only a generic
+		// status so it cannot leak DSNs, endpoints or internal hostnames.
+		logger.Warn("readiness check failed", "check", name, "error", err)
+		checks[name] = "error"
 		ok = false
 	}
 
@@ -229,7 +251,7 @@ func serveMountCore(ctx context.Context, mux *http.ServeMux, app *App, pool *pgx
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprintln(w, "ok")
 	})
-	mux.HandleFunc("GET /readyz", serveReadyzHandler(pool, app))
+	mux.HandleFunc("GET /readyz", serveReadyzHandler(pool, app, logger))
 	// Signed binary-content delivery; sets app.Content, which the REST and
 	// Connect handlers below use to hand out photo/map/export URLs.
 	mountContent(mux, app, cfg, logger)
@@ -321,7 +343,7 @@ func serveMountSocial(mux *http.ServeMux, app *App, logger *slog.Logger) {
 }
 
 // serveMountPlatform mounts admin API, sync, version, metrics, Connect-RPC and the web UI.
-func serveMountPlatform(mux *http.ServeMux, app *App, logger *slog.Logger) {
+func serveMountPlatform(mux *http.ServeMux, app *App, cfg *config.Config, logger *slog.Logger) {
 	// Session+admin-gated admin API (worker onboarding) for the admin UI.
 	mountRestAdmin(mux, app, logger)
 
@@ -335,12 +357,13 @@ func serveMountPlatform(mux *http.ServeMux, app *App, logger *slog.Logger) {
 		writeJSON(w, http.StatusOK, map[string]any{"version": v, "commit": c, "build_time": t})
 	})
 
-	// Prometheus metrics (unauthenticated scrape endpoint).
+	// Prometheus metrics. Open by default; gated on a bearer token when
+	// CAIRN_HTTP_METRICS_TOKEN is set (metricsAuth).
 	{
 		v, c, _ := buildInfo()
 		setBuildInfoMetric(v, c)
 	}
-	mux.Handle("GET /metrics", metricsHandler())
+	mux.Handle("GET /metrics", metricsAuth(cfg.HTTP.MetricsToken, metricsHandler()))
 
 	// Connect-RPC handlers under /cairn.v1.*/ — the user-facing surface
 	// the SvelteKit frontend and (eventually) mobile/third-party clients

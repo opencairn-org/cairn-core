@@ -109,6 +109,11 @@ type HTTPConfig struct {
 	// Empty list = same-origin only.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS"`
 
+	// MetricsToken, when set, requires GET /metrics to present
+	// `Authorization: Bearer <token>`. Empty (the default) leaves the
+	// Prometheus endpoint open, for a trusted network or a scrape proxy.
+	MetricsToken string `env:"METRICS_TOKEN"`
+
 	// PublicBaseURL is the externally-visible URL the OIDC redirect
 	// callback uses. Defaults to "http://localhost:8080" for dev; in
 	// production the operator sets this to "https://cairn.example.com".
