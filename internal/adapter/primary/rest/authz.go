@@ -75,6 +75,7 @@ var publicPrefixes = []string{
 	"/api/shared/",   // public share viewer (token in the handler)
 	"/api/profiles/", // public profile view (visibility in the handler)
 	"/api/instance/", // instance feature flags
+	"/api/version",   // build info (version/commit/build_time); served by cmd/server
 }
 
 // familyPrefixes assign a scope family to data routes, longest prefix first.

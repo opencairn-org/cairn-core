@@ -126,8 +126,8 @@ func newITestEnv(t *testing.T) *itestEnv {
 	tiles := tileServer(t)
 	for k, v := range map[string]string{
 		"CAIRN_DATABASE_URL":                      dsn,
-		"CAIRN_AUTH_SESSION_SECRET":               "itest-session-secret",
-		"CAIRN_AUTH_MASTER_ENCRYPTION_KEY":        "itest-master-encryption-key",
+		"CAIRN_AUTH_SESSION_SECRET":               "itest-session-secret-padding-0123456789abcdef",
+		"CAIRN_AUTH_MASTER_ENCRYPTION_KEY":        "itest-master-encryption-key-padding-0123456789",
 		"CAIRN_AUTH_ARGON2_MEMORY":                "1024",
 		"CAIRN_AUTH_ARGON2_TIME":                  "1",
 		"CAIRN_GEOCODER_ENABLED":                  "false",
@@ -165,7 +165,7 @@ func newITestEnv(t *testing.T) *itestEnv {
 	}
 	serveMountCore(ctx, mux, app, pool, cfg, testLogger())
 	serveMountFeatures(mux, app, cfg, testLogger())
-	serveMountPlatform(mux, app, testLogger())
+	serveMountPlatform(mux, app, cfg, testLogger())
 	return &itestEnv{t: t, srv: srv, app: app}
 }
 
@@ -627,8 +627,12 @@ func TestAPI_EndToEnd(t *testing.T) {
 		t.Errorf("failed login redirected to %q", loc)
 	}
 
-	// OAuth AS: dynamic registration and the authorize hand-off.
-	reg := anon.post("/oauth/register", map[string]any{
+	// OAuth AS: dynamic registration (now requires a logged-in caller) and the
+	// authorize hand-off.
+	anon.do(http.MethodPost, "/oauth/register", map[string]any{
+		"client_name": "anon-denied", "redirect_uris": []string{"http://127.0.0.1:9999/cb"},
+	}, http.StatusUnauthorized)
+	reg := alice.post("/oauth/register", map[string]any{
 		"client_name": "itest", "redirect_uris": []string{"http://127.0.0.1:9999/cb"}, "scope": "activities:read profile:read",
 		"grant_types": []string{"authorization_code", "refresh_token"}, "token_endpoint_auth_method": "none",
 	}, http.StatusCreated, http.StatusOK)
