@@ -106,7 +106,9 @@ func runServe(cmd *cobra.Command, _ []string) error {
 	serveMountCore(ctx, mux, app, pool, cfg, logger)
 	serveMountFeatures(mux, app, cfg, logger)
 	serveMountPlatform(mux, app, logger)
-	srv := serveNewHTTPServer(ctx, cfg, mux)
+	// REST scope guard: cookie sessions keep full authority; OAuth/PAT tokens
+	// are held to each route's scope (internal/adapter/primary/rest/authz.go).
+	srv := serveNewHTTPServer(ctx, cfg, restAuth(app).GuardScopes(mux))
 
 	// Subscriptions/watchers are closed in reverse start order on return.
 	var cleanup serveCleanup
@@ -362,7 +364,7 @@ func serveMountPlatform(mux *http.ServeMux, app *App, logger *slog.Logger) {
 }
 
 // serveNewHTTPServer wraps mux in the middleware chain and builds the server.
-func serveNewHTTPServer(ctx context.Context, cfg *config.Config, mux *http.ServeMux) *http.Server {
+func serveNewHTTPServer(ctx context.Context, cfg *config.Config, mux http.Handler) *http.Server {
 	// Per-caller request-rate ceiling (per session, else per IP). Generous by
 	// default so the polling SPA isn't throttled; override via env.
 	perMin := 600.0

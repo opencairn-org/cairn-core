@@ -68,16 +68,20 @@ func TestCallersAuthenticate(t *testing.T) {
 	alice := domain.UserID(uuid.New())
 	sid := domain.SessionID(uuid.New())
 	const (
-		cookie   = "cookie-token"
-		bearer   = domain.SessionTokenPrefix + "x"
-		pat      = domain.PATTokenPrefix + "x"
-		readTok  = domain.OAuthAccessTokenPrefix + "read"
-		emptyTok = domain.OAuthAccessTokenPrefix + "empty"
-		mcpTok   = domain.OAuthAccessTokenPrefix + "mcp"
+		cookie    = "cookie-token"
+		bearer    = domain.SessionTokenPrefix + "x"
+		pat       = domain.PATTokenPrefix + "x"
+		readTok   = domain.OAuthAccessTokenPrefix + "read"
+		emptyTok  = domain.OAuthAccessTokenPrefix + "empty"
+		mcpTok    = domain.OAuthAccessTokenPrefix + "mcp"
+		patScoped = domain.PATTokenPrefix + "scoped"
 	)
 	sess := domain.Session{ID: sid, UserID: alice, ExpiresAt: now.Add(time.Hour)}
 	sessions := &callerSessions{rows: map[string]domain.Session{hashKey(cookie): sess, hashKey(bearer): sess}}
-	pats := &callerPATs{rows: map[string]domain.PersonalAccessToken{hashKey(pat): {UserID: alice}}}
+	pats := &callerPATs{rows: map[string]domain.PersonalAccessToken{
+		hashKey(pat):       {UserID: alice},
+		hashKey(patScoped): {UserID: alice, Scopes: []string{"gear:read"}},
+	}}
 	oauth := callerOAuth{
 		hashKey(readTok):  {UserID: alice, Scope: "activities:read", ExpiresAt: now.Add(time.Hour)},
 		hashKey(emptyTok): {UserID: alice, ExpiresAt: now.Add(time.Hour)},
@@ -95,8 +99,12 @@ func TestCallersAuthenticate(t *testing.T) {
 		t.Fatalf("bearer session = %+v %v, touched %v", got, ok, sessions.touched)
 	}
 	got, ok = c.Authenticate(ctx, Credential{Bearer: pat})
-	if !ok || got.Kind != CallerPAT || got.Scopes != nil || pats.touched != 1 {
-		t.Fatalf("pat = %+v %v", got, ok)
+	if !ok || got.Kind != CallerPAT || got.Scopes == nil || len(got.Scopes) != 0 || pats.touched != 1 {
+		t.Fatalf("scopeless pat must carry non-nil empty scopes: %+v %v", got, ok)
+	}
+	got, ok = c.Authenticate(ctx, Credential{Bearer: patScoped})
+	if !ok || got.Kind != CallerPAT || len(got.Scopes) != 1 || got.Scopes[0] != "gear:read" {
+		t.Fatalf("scoped pat = %+v %v", got, ok)
 	}
 	got, ok = c.Authenticate(ctx, Credential{Bearer: readTok})
 	if !ok || got.Kind != CallerOAuth || len(got.Scopes) != 1 || got.Scopes[0] != "activities:read" {

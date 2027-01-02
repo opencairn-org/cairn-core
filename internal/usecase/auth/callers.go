@@ -52,7 +52,7 @@ type Caller struct {
 	UserID    domain.UserID
 	Kind      CallerKind
 	SessionID domain.SessionID // CallerSession only
-	Scopes    []string         // CallerOAuth only; never nil then
+	Scopes    []string         // CallerOAuth and CallerPAT; never nil then
 }
 
 // Resolve returns the user behind cred, trying cookie, bearer session, PAT
@@ -106,7 +106,11 @@ func (c *Callers) pat(ctx context.Context, tok string) (Caller, bool) {
 		return Caller{}, false
 	}
 	_ = c.PATs.TouchLastUsed(ctx, pat.ID)
-	return Caller{UserID: pat.UserID, Kind: CallerPAT}, true
+	scopes := pat.Scopes
+	if scopes == nil {
+		scopes = []string{} // a scopeless token must never read as unrestricted
+	}
+	return Caller{UserID: pat.UserID, Kind: CallerPAT, Scopes: scopes}, true
 }
 
 // oauth admits API tokens only, and a read-only one only to non-mutating requests.
