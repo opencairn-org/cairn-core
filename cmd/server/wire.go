@@ -289,7 +289,9 @@ type App struct {
 	// publish step can short-circuit when federation is off.
 	PublicBaseURL string
 	// SessionTTL bounds every session this instance issues.
-	SessionTTL        time.Duration
+	SessionTTL time.Duration
+	// SessionIdleMax expires a session left untouched for this long.
+	SessionIdleMax    time.Duration
 	FederationEnabled bool
 	// OAuthEnabled mirrors CAIRN_AUTH_OAUTH_ENABLED for GetInstanceInfo.
 	OAuthEnabled bool
@@ -301,6 +303,7 @@ func newApp(ctx context.Context, pool *pgxpool.Pool, cfg *config.Config, logger 
 		DefaultPollInterval: cfg.Scheduler.PollingInterval,
 		PublicBaseURL:       cfg.HTTP.PublicBaseURL,
 		SessionTTL:          cfg.Auth.SessionTTL,
+		SessionIdleMax:      cfg.Auth.SessionIdleMax,
 		EmailAdapter:        cfg.Email.Adapter,
 		EmailFrom:           cfg.Email.FromAddress,
 		StorageAdapter:      "minio",
@@ -386,6 +389,7 @@ func wireRestUseCases(app *App, logger *slog.Logger) {
 	if app.Users != nil {
 		app.Callers.Users = app.Users
 	}
+	app.Callers.SessionIdleMax = app.SessionIdleMax
 	app.Shares = &sharing.Links{Activities: app.Activities}
 	if app.ShareLinks != nil {
 		app.Shares.Repo = app.ShareLinks

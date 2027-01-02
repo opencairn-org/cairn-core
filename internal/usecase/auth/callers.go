@@ -14,11 +14,12 @@ import (
 // a session (cookie or cairn_ses_ bearer), a personal access token or an
 // OAuth access token. Every primary adapter authenticates through it.
 type Callers struct {
-	Sessions port.SessionRepo
-	PATs     port.PATRepo          // optional
-	OAuth    port.OAuthTokenLookup // optional
-	Users    port.UserReader       // role gates; optional
-	Now      func() time.Time
+	Sessions       port.SessionRepo
+	PATs           port.PATRepo          // optional
+	OAuth          port.OAuthTokenLookup // optional
+	Users          port.UserReader       // role gates; optional
+	SessionIdleMax time.Duration         // idle session cut-off; 0 disables
+	Now            func() time.Time
 }
 
 // Credential is what a request presented.
@@ -105,7 +106,7 @@ func (c *Callers) session(ctx context.Context, tok string, touch bool) (Caller, 
 	}
 	hash := sha256.Sum256([]byte(tok))
 	sess, err := c.Sessions.GetByTokenHash(ctx, hash[:])
-	if err != nil || !sess.IsActive(c.now()) {
+	if err != nil || !sess.IsActiveWithin(c.now(), c.SessionIdleMax) {
 		return Caller{}, false
 	}
 	if touch {
