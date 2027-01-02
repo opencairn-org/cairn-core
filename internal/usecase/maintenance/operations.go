@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
+	"github.com/opencairn-org/cairn-core/internal/usecase/mapimage"
 )
 
 // eachSource runs fn over every active source; single failures are counted.
@@ -89,6 +90,9 @@ func (r *Runner) purgeSoftDeleted(ctx context.Context, id string, users []domain
 			keys, err := r.Repo.HardDeleteActivity(ctx, aid)
 			r.progress(id, err != nil)
 			r.deleteBlobs(ctx, r.unreferenced(ctx, keys))
+			if err == nil {
+				r.reapMapImages(ctx, aid)
+			}
 		}
 		if len(ids) < pageSize {
 			return ctx.Err()
@@ -116,6 +120,23 @@ func (r *Runner) unreferenced(ctx context.Context, keys []string) []string {
 		}
 	}
 	return out
+}
+
+// reapMapImages deletes every cached course snapshot of a just-deleted
+// activity (all variants and zone fingerprints under its prefix). Map images
+// are a cache, not referenced data, so the reference-based blob GC cannot
+// reclaim them; they must be reaped when the activity they belong to is gone.
+func (r *Runner) reapMapImages(ctx context.Context, aid domain.ActivityID) {
+	if r.BlobList == nil || r.Blobs == nil {
+		return
+	}
+	prefix := mapimage.ActivityPrefix(aid)
+	_ = r.BlobList.ListBlobKeys(ctx, prefix, func(key string, _ time.Time) error {
+		if strings.HasPrefix(key, prefix) {
+			_ = r.Blobs.Delete(ctx, key)
+		}
+		return nil
+	})
 }
 
 // deleteBlobs removes keys best-effort; a missing store or key is not an error.
