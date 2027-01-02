@@ -17,6 +17,32 @@
 	// The raw OAuth request params, forwarded verbatim from /oauth/authorize.
 	const q = () => page.url.searchParams;
 
+	// The host the client will be sent back to, for the user to judge.
+	const redirectHost = () => {
+		const r = q().get('redirect_uri') ?? '';
+		try {
+			const u = new URL(r);
+			return u.host || u.protocol.replace(/:$/, '');
+		} catch {
+			return r;
+		}
+	};
+
+	// Defence in depth: the server only stores http(s)/reverse-domain redirects,
+	// but never navigate the browser to anything else (e.g. javascript:, data:).
+	const safeRedirect = (raw: string): string | null => {
+		let u: URL;
+		try {
+			u = new URL(raw);
+		} catch {
+			return null;
+		}
+		const scheme = u.protocol.replace(/:$/, '').toLowerCase();
+		if (scheme === 'https' || scheme === 'http') return raw;
+		if (scheme.includes('.') && /^[a-z][a-z0-9.+-]*$/.test(scheme)) return raw;
+		return null;
+	};
+
 	onMount(async () => {
 		const params = q();
 		const clientId = params.get('client_id') ?? '';
@@ -75,7 +101,14 @@
 				return;
 			}
 			const body = (await res.json()) as { redirect_uri: string };
-			location.href = body.redirect_uri; // back to the client (with code or error)
+			const target = safeRedirect(body.redirect_uri);
+			if (!target) {
+				error =
+					'This application asked to send you to an unsafe address. Authorization was stopped.';
+				submitting = false;
+				return;
+			}
+			location.href = target; // back to the client (with code or error)
 		} catch (e) {
 			error = failureText(loadFailure(e));
 			submitting = false;
@@ -111,6 +144,10 @@
 			<p class="text-sm text-zinc-300">
 				<span class="font-semibold text-zinc-100">{info.client_name}</span>
 				wants access to your Cairn account. It will be able to:
+			</p>
+			<p class="mt-2 text-xs text-zinc-400">
+				After you decide, you'll be returned to
+				<span class="font-mono text-zinc-300">{redirectHost()}</span>.
 			</p>
 
 			<ul class="my-4 space-y-2">

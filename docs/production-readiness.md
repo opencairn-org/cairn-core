@@ -32,9 +32,13 @@ validation, not architectural.
       redirect URIs, webhook callback URLs, password-reset + share links).
       Confirm `X-Forwarded-*` is set and `CAIRN_INSTANCE_TRUSTED_PROXIES` lists
       the proxy so per-IP rate limiting keys on the real client.
-- [ ] **CSP** — a strict Content-Security-Policy belongs at the proxy (a wrong
-      one silently breaks the SPA). The Go server + Caddy set the baseline
-      security headers (`nosniff`, `DENY`, HSTS-when-TLS, `frame-ancestors`).
+- [ ] **CSP** — shipped by the app, not the proxy (since v0.8.2). The SPA
+      carries its own tailored, hash-based Content-Security-Policy in the built
+      HTML, and the Go server sets a strict `default-src 'none'` CSP on backend
+      (JSON/binary) responses plus the baseline headers (`nosniff`, `DENY`,
+      HSTS-when-TLS). A proxy may add to this but is no longer required for it.
+      If you point `VITE_MAP_STYLE_URL` at a non-default tile host, add that
+      host to `connect-src` in `web/vite.config.ts`.
 - [ ] **Migrations** — see below. Decide auto vs. explicit.
 - [ ] **Backups** — see below. Verify a restore before you need one.
 - [ ] **Email** — point `CAIRN_EMAIL_SMTP_*` at a real relay

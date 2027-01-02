@@ -43,7 +43,35 @@ export default defineConfig({
 			// and the cookie + header are enough.
 			strategy: ['cookie', 'preferredLanguage', 'baseLocale']
 		}),
-		sveltekit({ preprocess: vitePreprocess(), adapter })
+		sveltekit({
+			preprocess: vitePreprocess(),
+			adapter,
+			// CSP shipped by the app itself (v0.8.2). Moved into core from the proxy:
+			// defence in depth that does not depend on every operator configuring
+			// Caddy, and the strongest mitigation for an injected-script / malicious
+			// OAuth redirect on our own origin. Hash mode hashes SvelteKit's inline
+			// bootstrap, so script-src stays 'self' (no 'unsafe-inline').
+			csp: {
+				mode: 'hash',
+				directives: {
+					'default-src': ['self'],
+					'script-src': ['self'],
+					// MapLibre/uPlot inject inline styles at runtime; Tailwind is a stylesheet.
+					'style-src': ['self', 'unsafe-inline'],
+					'img-src': ['self', 'data:', 'blob:'],
+					'font-src': ['self', 'data:'],
+					// Map tiles/style/glyphs/sprite (OpenFreeMap by default). An operator who
+					// points VITE_MAP_STYLE_URL at another host must add it here.
+					'connect-src': ['self', 'https://tiles.openfreemap.org'],
+					'worker-src': ['self', 'blob:'],
+					'manifest-src': ['self'],
+					'object-src': ['none'],
+					'base-uri': ['self'],
+					'form-action': ['self'],
+					'frame-ancestors': ['none']
+				}
+			}
+		})
 	],
 	server: {
 		// CAIRN_WEB_PORT lets this dev server avoid colliding with another

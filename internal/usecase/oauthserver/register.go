@@ -32,6 +32,65 @@ type Registered struct {
 // registrationFieldMax caps free-text registration metadata.
 const registrationFieldMax = 200
 
+// maxRedirectURIs caps how many redirect targets one client may register.
+const maxRedirectURIs = 10
+
+// redirectURIMax bounds a single redirect_uri so the registration table cannot
+// be stuffed with huge values.
+const redirectURIMax = 2048
+
+// validateRedirectURI enforces the only redirect schemes an OAuth client may use
+// (RFC 8252): https anywhere, http on a loopback host, or a reverse-domain
+// private-use scheme for a native app (e.g. com.example.app:/cb). Everything
+// else — above all javascript:, data:, vbscript:, file: — is refused, so a
+// dangerous redirect can never reach the stored client or the consent page.
+func validateRedirectURI(raw string) error {
+	if raw == "" || len(raw) > redirectURIMax {
+		return protoErr("invalid_redirect_uri", "redirect_uri is missing or too long")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return protoErr("invalid_redirect_uri", "redirect_uri is not a valid URL")
+	}
+	if u.Fragment != "" || strings.Contains(raw, "#") {
+		return protoErr("invalid_redirect_uri", "redirect_uri must not contain a fragment")
+	}
+	switch scheme := strings.ToLower(u.Scheme); {
+	case scheme == "https":
+		if u.Host == "" {
+			return protoErr("invalid_redirect_uri", "https redirect_uri needs a host")
+		}
+	case scheme == "http":
+		if h := u.Hostname(); h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return protoErr("invalid_redirect_uri", "http redirect_uri is only allowed on loopback")
+		}
+	case isPrivateUseScheme(scheme):
+		// A native-app custom scheme; any path/opaque form is fine.
+	default:
+		return protoErr("invalid_redirect_uri",
+			"redirect_uri scheme must be https, http on loopback, or a reverse-domain app scheme")
+	}
+	return nil
+}
+
+// isPrivateUseScheme reports whether scheme is a reverse-domain private-use URI
+// scheme (RFC 8252 §7.1): it must contain a dot and only scheme-legal bytes.
+// The dot requirement alone rejects javascript, data, vbscript and file.
+func isPrivateUseScheme(scheme string) bool {
+	if !strings.Contains(scheme, ".") {
+		return false
+	}
+	for i, c := range scheme {
+		switch {
+		case c >= 'a' && c <= 'z':
+		case i > 0 && (c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+'):
+		default:
+			return false
+		}
+	}
+	return scheme[0] != '.'
+}
+
 // clipField trims s and caps it at registrationFieldMax runes.
 func clipField(s string) string {
 	s = strings.TrimSpace(s)
@@ -47,9 +106,12 @@ func (s *Server) Register(ctx context.Context, req Registration) (Registered, er
 	if len(req.RedirectURIs) == 0 {
 		return Registered{}, protoErr("invalid_redirect_uri", "at least one redirect_uri is required")
 	}
+	if len(req.RedirectURIs) > maxRedirectURIs {
+		return Registered{}, protoErr("invalid_redirect_uri", "too many redirect_uris")
+	}
 	for _, u := range req.RedirectURIs {
-		if _, err := url.Parse(u); err != nil {
-			return Registered{}, protoErr("invalid_redirect_uri", "redirect_uri is not a valid URL")
+		if err := validateRedirectURI(u); err != nil {
+			return Registered{}, err
 		}
 	}
 	authMethod := req.TokenEndpointAuthMethod

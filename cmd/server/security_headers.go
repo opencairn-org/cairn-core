@@ -1,14 +1,20 @@
 package main
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // securityHeaders wraps the mux with baseline hardening headers applied to
 // every response. These are cheap, broadly-compatible defenses; the reverse
 // proxy (Caddy) may set additional ones in front.
 //
-// Deliberately omitted: a strict Content-Security-Policy. The SPA bundle and
-// MapLibre/uPlot need a tailored policy, and a wrong CSP silently breaks the
-// app — that belongs in the proxy config where it can be tuned per deploy.
+// Content-Security-Policy is shipped by the app itself, not left to the proxy
+// (v0.8.2): the SPA carries its own tailored, hash-based policy in the built
+// HTML (web/vite.config.ts), and backend responses below — JSON, binary and
+// redirects, which load no subresources — get a maximally strict policy here.
+// This is defence in depth on our own origin and does not depend on every
+// operator configuring Caddy correctly.
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -23,6 +29,30 @@ func securityHeaders(next http.Handler) http.Handler {
 		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
 			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
+		// Backend (non-SPA) responses load nothing: lock them all the way down.
+		// SvelteKit routes (the SPA, incl. /oauth/consent) are served elsewhere
+		// and carry their own CSP meta, so these prefixes must stay backend-only.
+		if isBackendPath(r.URL.Path) {
+			h.Set("Content-Security-Policy", backendCSP)
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// backendCSP is the policy for backend responses (JSON/binary/redirect).
+const backendCSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+// backendPrefixes are paths served by the Go API, never by the SvelteKit SPA.
+var backendPrefixes = []string{
+	"/api/", "/webhooks/", "/cairn.v1.", "/cairn.worker.v1.",
+	"/.well-known/", "/metrics", "/healthz", "/readyz",
+}
+
+func isBackendPath(p string) bool {
+	for _, pre := range backendPrefixes {
+		if strings.HasPrefix(p, pre) {
+			return true
+		}
+	}
+	return false
 }
