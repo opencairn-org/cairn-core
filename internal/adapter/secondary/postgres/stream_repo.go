@@ -371,6 +371,20 @@ func (r *StreamRepo) RefreshAggregates(ctx context.Context, sourceID domain.Sour
 	if err != nil {
 		return fmt.Errorf("stream range for %s: %w", sourceID, err)
 	}
+	return refreshStreamAggregates(ctx, r.pool, minTS, maxTS)
+}
+
+// refreshStreamAggregates re-materialises both continuous aggregates over
+// [minTS, maxTS]. It is used both after an import (to build the aggregates) and
+// after a permanent delete — because the 5s/30s CAggs carry GPS (latitude,
+// longitude, altitude via first()), deleting the raw samples is not enough to
+// erase a route: the aggregate buckets must be recomputed from the now-empty
+// raw data so the (activity_source_id, bucket) rows disappear. The caller must
+// capture the window BEFORE deleting the raw rows (min/max read after the
+// delete would be NULL and refresh nothing). A nil bound means no samples.
+// refresh_continuous_aggregate cannot run inside a transaction, so this uses
+// the simple protocol (autocommit) and must be called after the delete commits.
+func refreshStreamAggregates(ctx context.Context, pool *pgxpool.Pool, minTS, maxTS *time.Time) error {
 	if minTS == nil || maxTS == nil {
 		return nil // no stream samples
 	}
@@ -380,11 +394,11 @@ func (r *StreamRepo) RefreshAggregates(ctx context.Context, sourceID domain.Sour
 	end := maxTS.Add(time.Minute).UTC().Format("2006-01-02 15:04:05-07")
 	for _, view := range []string{"activity_streams_5s", "activity_streams_30s"} {
 		sql := fmt.Sprintf("CALL refresh_continuous_aggregate('%s', '%s', '%s')", view, start, end)
-		if _, err := r.pool.Exec(ctx, sql, pgx.QueryExecModeSimpleProtocol); err != nil {
+		if _, err := pool.Exec(ctx, sql, pgx.QueryExecModeSimpleProtocol); err != nil {
 			if strings.Contains(err.Error(), "concurrent refresh") {
 				continue
 			}
-			return fmt.Errorf("refresh %s for %s: %w", view, sourceID, err)
+			return fmt.Errorf("refresh %s: %w", view, err)
 		}
 	}
 	return nil
