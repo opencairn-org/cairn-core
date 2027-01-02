@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	webui "github.com/opencairn-org/cairn-core/internal/adapter/primary/web"
+	"github.com/opencairn-org/cairn-core/internal/clientip"
 	"github.com/opencairn-org/cairn-core/internal/config"
 	"github.com/opencairn-org/cairn-core/internal/db"
 	"github.com/opencairn-org/cairn-core/internal/domain"
@@ -407,8 +408,11 @@ func serveNewHTTPServer(ctx context.Context, cfg *config.Config, mux http.Handle
 	protocols.SetUnencryptedHTTP2(true)
 
 	return &http.Server{
-		Addr:              cfg.HTTP.Addr,
-		Handler:           serveHandlerChain(httpLimiter, mux),
+		Addr: cfg.HTTP.Addr,
+		// Resolve the real client IP (honouring TRUSTED_PROXIES) before the
+		// rate limiter and handlers read it, so a spoofed X-Forwarded-For can
+		// neither evade per-IP limits nor forge the audited address.
+		Handler:           clientip.NewTrusted(cfg.Instance.TrustedProxies).Middleware(serveHandlerChain(httpLimiter, mux)),
 		Protocols:         protocols,
 		ReadTimeout:       cfg.HTTP.ReadTimeout,
 		ReadHeaderTimeout: cfg.HTTP.ReadTimeout,

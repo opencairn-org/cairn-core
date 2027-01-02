@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/opencairn-org/cairn-core/internal/adapter/primary/rest"
+	"github.com/opencairn-org/cairn-core/internal/clientip"
 	"github.com/opencairn-org/cairn-core/internal/domain"
 )
 
@@ -44,6 +45,9 @@ func safeRedirect(dest string) string {
 }
 
 func clientIP(r *http.Request) string {
+	if ip, ok := clientip.FromContext(r.Context()); ok {
+		return ip
+	}
 	if v := r.Header.Get("X-Forwarded-For"); v != "" {
 		if i := strings.IndexByte(v, ','); i > 0 {
 			return strings.TrimSpace(v[:i])

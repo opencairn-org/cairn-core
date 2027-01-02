@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/opencairn-org/cairn-core/internal/clientip"
 	"github.com/opencairn-org/cairn-core/internal/domain"
 	"github.com/opencairn-org/cairn-core/internal/port"
 )
@@ -116,8 +117,13 @@ func writeActionError(w http.ResponseWriter, err error, fallback string) {
 	http.Error(w, ae.Msg, status)
 }
 
-// clientIP is the caller's address, preferring the proxy headers.
+// clientIP is the caller's address as resolved by the trusted-proxy-aware
+// middleware (internal/clientip); it falls back to best-effort header parsing
+// only when that middleware is absent (e.g. in unit tests).
 func clientIP(r *http.Request) string {
+	if ip, ok := clientip.FromContext(r.Context()); ok {
+		return ip
+	}
 	if v := r.Header.Get("X-Forwarded-For"); v != "" {
 		if i := strings.IndexByte(v, ','); i > 0 {
 			return strings.TrimSpace(v[:i])
