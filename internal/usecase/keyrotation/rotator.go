@@ -50,6 +50,8 @@ func (r *Rotator) Run(ctx context.Context) (Counts, error) {
 		{"external_accounts (oauth tokens)", r.oauthTokens},
 		{"user_provider_configs (client secrets)", r.connectionSecrets},
 		{"instance_signing_keys (account seed)", r.signingKeys},
+		{"webhook_endpoints (signing secrets)", r.webhookSecrets},
+		{"federation_keys (private keys)", r.federationKeys},
 	}
 	for _, s := range steps {
 		if err := s.fn(ctx); err != nil {
@@ -140,6 +142,44 @@ func (r *Rotator) connectionSecrets(ctx context.Context) error {
 			continue
 		}
 		if err := r.Repo.SetConnectionSecret(ctx, row.ID, ct); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Rotator) webhookSecrets(ctx context.Context) error {
+	rows, err := r.Repo.WebhookSecrets(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		id := row.ID.String()
+		ct, s := r.reencrypt(row.Secret, []byte("webhook_secret:"+id))
+		r.tally(s, "webhook_endpoints", id)
+		if s != Rotated || r.DryRun {
+			continue
+		}
+		if err := r.Repo.SetWebhookSecret(ctx, row.ID, ct); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Rotator) federationKeys(ctx context.Context) error {
+	rows, err := r.Repo.FederationKeys(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		uid := row.UserID.String()
+		ct, s := r.reencrypt(row.Private, []byte("federation_key:"+uid))
+		r.tally(s, "federation_keys", uid)
+		if s != Rotated || r.DryRun {
+			continue
+		}
+		if err := r.Repo.SetFederationKey(ctx, row.UserID, ct); err != nil {
 			return err
 		}
 	}

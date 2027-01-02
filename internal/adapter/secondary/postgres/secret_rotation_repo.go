@@ -80,3 +80,45 @@ func (r *SecretRotationRepo) SetSigningKeySeed(ctx context.Context, id domain.Si
 	_, err := dbtx(ctx, r.pool).Exec(ctx, `UPDATE instance_signing_keys SET seed_encrypted=$1 WHERE id=$2`, seed, id.UUID())
 	return err
 }
+
+func (r *SecretRotationRepo) WebhookSecrets(ctx context.Context) ([]port.WebhookSecretCiphertext, error) {
+	rows, err := dbtx(ctx, r.pool).Query(ctx, `SELECT id, signing_secret_encrypted FROM webhook_endpoints`)
+	if err != nil {
+		return nil, err
+	}
+	return pgCollectRows(rows, func(row rowScanner) (port.WebhookSecretCiphertext, error) {
+		var (
+			id  uuid.UUID
+			out port.WebhookSecretCiphertext
+		)
+		err := row.Scan(&id, &out.Secret)
+		out.ID = domain.WebhookEndpointID(id)
+		return out, err
+	}, "scan webhook secrets", "iterate webhook secrets")
+}
+
+func (r *SecretRotationRepo) SetWebhookSecret(ctx context.Context, id domain.WebhookEndpointID, secret []byte) error {
+	_, err := dbtx(ctx, r.pool).Exec(ctx, `UPDATE webhook_endpoints SET signing_secret_encrypted=$1 WHERE id=$2`, secret, id.UUID())
+	return err
+}
+
+func (r *SecretRotationRepo) FederationKeys(ctx context.Context) ([]port.FederationKeyCiphertext, error) {
+	rows, err := dbtx(ctx, r.pool).Query(ctx, `SELECT user_id, private_encrypted FROM federation_keys`)
+	if err != nil {
+		return nil, err
+	}
+	return pgCollectRows(rows, func(row rowScanner) (port.FederationKeyCiphertext, error) {
+		var (
+			uid uuid.UUID
+			out port.FederationKeyCiphertext
+		)
+		err := row.Scan(&uid, &out.Private)
+		out.UserID = domain.UserID(uid)
+		return out, err
+	}, "scan federation keys", "iterate federation keys")
+}
+
+func (r *SecretRotationRepo) SetFederationKey(ctx context.Context, userID domain.UserID, private []byte) error {
+	_, err := dbtx(ctx, r.pool).Exec(ctx, `UPDATE federation_keys SET private_encrypted=$1 WHERE user_id=$2`, private, userID.UUID())
+	return err
+}
