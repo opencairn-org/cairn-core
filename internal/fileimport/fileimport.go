@@ -3,8 +3,11 @@
 package fileimport
 
 import (
+	"bytes"
 	"encoding/xml"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"strings"
 	"time"
@@ -14,6 +17,15 @@ import (
 
 	cairnv1 "github.com/opencairn-org/cairn-core/gen/proto/cairn/v1"
 )
+
+// MaxTrackPoints caps the samples decoded from one file. A 6.9 MiB GPX with
+// 300k points decoded whole needed ~123 MB; without a ceiling a single upload
+// could exhaust the server. 200k points is ~55 h at 1 Hz — well beyond any
+// real activity — so legitimate files are never refused.
+const MaxTrackPoints = 200_000
+
+// ErrTooManyPoints is returned for a file over MaxTrackPoints.
+var ErrTooManyPoints = errors.New("fileimport: file has too many track points")
 
 // Ext returns the lower-cased extension (with dot) of a filename.
 func Ext(filename string) string {
@@ -80,17 +92,6 @@ func numberLegs(legs []Leg) []Leg {
 // GPX
 // ---------------------------------------------------------------------------
 
-type gpxFile struct {
-	XMLName xml.Name `xml:"gpx"`
-	Trk     []struct {
-		Name string `xml:"name"`
-		Type string `xml:"type"`
-		Seg  []struct {
-			Pt []gpxPt `xml:"trkpt"`
-		} `xml:"trkseg"`
-	} `xml:"trk"`
-}
-
 type gpxPt struct {
 	Lat  float64  `xml:"lat,attr"`
 	Lon  float64  `xml:"lon,attr"`
@@ -108,25 +109,62 @@ type gpxPt struct {
 }
 
 func parseGPX(raw []byte) ([]Leg, error) {
-	var g gpxFile
-	if err := xml.Unmarshal(raw, &g); err != nil { //nolint:gosec // G709: encoding/xml resolves no external entities; decodes into a fixed struct
-		return nil, fmt.Errorf("gpx: %w", err)
-	}
-	if len(g.Trk) == 0 {
-		return nil, fmt.Errorf("gpx: no tracks")
-	}
-
-	var pts []gpxPt
-	for _, trk := range g.Trk {
-		for _, seg := range trk.Seg {
-			pts = append(pts, seg.Pt...)
+	// Stream trkpt elements so a huge file never builds a whole parse tree in
+	// memory; the point cap is enforced as we go, before the allocation grows.
+	dec := xml.NewDecoder(bytes.NewReader(raw))
+	var (
+		trackName, trackType string
+		inTrk, sawPoint      bool
+		pts                  []gpxPt
+	)
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: encoding/xml resolves no external entities
+		}
+		se, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		switch se.Name.Local {
+		case "trk":
+			inTrk = true
+		case "name":
+			if inTrk && !sawPoint && trackName == "" {
+				var s string
+				if err := dec.DecodeElement(&s, &se); err != nil {
+					return nil, fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: see above
+				}
+				trackName = s
+			}
+		case "type":
+			if inTrk && !sawPoint && trackType == "" {
+				var s string
+				if err := dec.DecodeElement(&s, &se); err != nil {
+					return nil, fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: see above
+				}
+				trackType = s
+			}
+		case "trkpt":
+			if len(pts) >= MaxTrackPoints {
+				return nil, ErrTooManyPoints
+			}
+			var p gpxPt
+			if err := dec.DecodeElement(&p, &se); err != nil {
+				return nil, fmt.Errorf("gpx: %w", err) //nolint:gosec // G709: see above
+			}
+			pts = append(pts, p)
+			sawPoint = true
 		}
 	}
-	if len(pts) == 0 {
+	if !sawPoint {
 		return nil, fmt.Errorf("gpx: no track points")
 	}
 
-	b := newActivityBuilder(g.Trk[0].Name, kindFromLabel(g.Trk[0].Type))
+	b := newActivityBuilder(trackName, kindFromLabel(trackType))
 	for _, p := range pts {
 		t, _ := time.Parse(time.RFC3339, p.Time)
 		var power *int

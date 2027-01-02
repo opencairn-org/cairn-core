@@ -1,6 +1,7 @@
 package fileimport
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -106,5 +107,31 @@ func TestManual(t *testing.T) {
 		if _, err := Manual(in); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", want, err)
 		}
+	}
+}
+
+func TestParseGPXPointCapStreaming(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0"?><gpx><trk><name>huge</name><trkseg>`)
+	for i := 0; i < MaxTrackPoints+5; i++ {
+		b.WriteString(`<trkpt lat="1.0" lon="2.0"><time>2024-01-01T00:00:00Z</time></trkpt>`)
+	}
+	b.WriteString(`</trkseg></trk></gpx>`)
+	if _, err := Parse("huge.gpx", []byte(b.String())); !errors.Is(err, ErrTooManyPoints) {
+		t.Fatalf("want ErrTooManyPoints, got %v", err)
+	}
+}
+
+func TestParseGPXStreamingKeepsNameAndPoints(t *testing.T) {
+	gpx := `<?xml version="1.0"?><gpx><trk><name>Morning Run</name><type>running</type><trkseg>` +
+		`<trkpt lat="1.0" lon="2.0"><time>2024-01-01T00:00:00Z</time></trkpt>` +
+		`<trkpt lat="1.1" lon="2.1"><time>2024-01-01T00:00:10Z</time></trkpt>` +
+		`</trkseg></trk></gpx>`
+	legs, err := Parse("run.gpx", []byte(gpx))
+	if err != nil || len(legs) != 1 {
+		t.Fatalf("parse: %v legs=%d", err, len(legs))
+	}
+	if got := legs[0].Payload.GetTitle(); got != "Morning Run" {
+		t.Fatalf("title = %q, want Morning Run", got)
 	}
 }

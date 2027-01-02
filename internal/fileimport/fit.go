@@ -32,6 +32,9 @@ func parseFIT(raw []byte) ([]Leg, error) {
 		return nil, fmt.Errorf("fit: not an activity file: %w", err)
 	}
 	records := fitRecords(act)
+	if len(records) > MaxTrackPoints {
+		return nil, ErrTooManyPoints
+	}
 	sessions := fitSessions(act)
 	tz := fitTimezone(act.Activity)
 	if len(sessions) < 2 {

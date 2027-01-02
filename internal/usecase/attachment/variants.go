@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strings"
+
+	"golang.org/x/sync/semaphore"
 
 	"github.com/opencairn-org/cairn-core/internal/domain"
 	"github.com/opencairn-org/cairn-core/internal/imaging"
@@ -22,6 +25,11 @@ type Variants struct {
 	attachments port.AttachmentRepo
 	blobs       port.BlobStore
 	logger      *slog.Logger
+	// decode bounds concurrent image decoding: one image can hold ~200 MB
+	// (MaxPixels) while decoding, so unbounded parallelism could exhaust the
+	// process. The limit tracks the container's CPU budget (GOMAXPROCS honours
+	// cgroup limits), which image decode/scale is bound by.
+	decode *semaphore.Weighted
 }
 
 // NewVariants wires the use case; blobs may be nil (then nothing is derived).
@@ -29,7 +37,21 @@ func NewVariants(attachments port.AttachmentRepo, blobs port.BlobStore, logger *
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Variants{attachments: attachments, blobs: blobs, logger: logger}
+	return &Variants{
+		attachments: attachments, blobs: blobs, logger: logger,
+		decode: semaphore.NewWeighted(int64(max(1, runtime.GOMAXPROCS(0)))),
+	}
+}
+
+// deriveImage runs imaging.Derive under the concurrency limit.
+func (v *Variants) deriveImage(ctx context.Context, raw []byte) (imaging.Variants, error) {
+	if v.decode != nil {
+		if err := v.decode.Acquire(ctx, 1); err != nil {
+			return imaging.Variants{}, err
+		}
+		defer v.decode.Release(1)
+	}
+	return imaging.Derive(raw)
 }
 
 // Available reports whether variants can be derived (blob storage wired).
@@ -42,7 +64,7 @@ func (v *Variants) Derive(ctx context.Context, a domain.Attachment, raw []byte) 
 	if !v.Available() {
 		return a, nil
 	}
-	vs, err := imaging.Derive(raw)
+	vs, err := v.deriveImage(ctx, raw)
 	if err != nil {
 		return a, fmt.Errorf("%w: %w", ErrNotImage, err)
 	}
