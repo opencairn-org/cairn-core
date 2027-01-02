@@ -264,7 +264,9 @@ func TestPasswordsResetRoundTrip(t *testing.T) {
 	sessions := &fakeSessions{}
 	tokens := &fakeTokens{consume: map[string]domain.UserID{}}
 	mail := &fakeMail{}
+	pats := &fakePATs{created: []domain.PersonalAccessToken{{ID: domain.PATID(uuid.New()), UserID: uid}}}
 	p := newPasswords(users, sessions, tokens, mail)
+	p.PATs = pats
 
 	// Unknown address: nothing sent, nothing reported.
 	if attempted, err := p.RequestReset(t.Context(), "nobody@x.test"); attempted || err != nil {
@@ -288,6 +290,9 @@ func TestPasswordsResetRoundTrip(t *testing.T) {
 	}
 	if users.password != "h:new-password-1" || len(sessions.revokedAll) != 1 {
 		t.Fatalf("password %q revokedAll %v", users.password, sessions.revokedAll)
+	}
+	if len(pats.revoked) != 1 {
+		t.Fatalf("reset must revoke the user's PATs, revoked %v", pats.revoked)
 	}
 
 	// Mail disabled: generic outcome, no token minted.

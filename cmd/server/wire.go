@@ -912,6 +912,7 @@ func wireAccount(app *App) {
 		base := strings.TrimRight(app.PublicBaseURL, "/")
 		app.Passwords = &account.Passwords{
 			Users: app.Users, Hasher: app.PasswordHasher, Tokens: app.AuthTokens, Sessions: app.Sessions,
+			PATs:      app.PATs,
 			Mail:      app.Email,
 			ResetLink: func(code string) string { return base + "/reset-password?code=" + code },
 		}
