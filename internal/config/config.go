@@ -184,6 +184,13 @@ type NATSConfig struct {
 	// WorkerAccount is the nats.conf account admitted workers are placed in;
 	// it must be the account core itself connects to. Required with AuthCallout.
 	WorkerAccount string `env:"WORKER_ACCOUNT"`
+
+	// WebhookStreamMaxBytes caps the on-disk size of the inbound-webhook
+	// JetStream stream. That stream accepts unauthenticated POST bodies, so a
+	// flood to a valid-format worker key could otherwise fill the JetStream
+	// disk and stall all syncing. At the cap JetStream discards the oldest
+	// unprocessed messages. Default 256 MiB; 0 disables the cap.
+	WebhookStreamMaxBytes int64 `env:"WEBHOOK_STREAM_MAX_BYTES, default=268435456"`
 }
 
 // StorageConfig points at the S3-compatible object store. Defaults assume
